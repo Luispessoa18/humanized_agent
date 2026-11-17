@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Ferramentas · WA-agent{% endblock %}
+{% block content %}
+<h1>Ferramentas do hospedeiro</h1>
+<p class="muted">São ações que o agente pode pedir ao seu sistema (consultar pedido, abrir chamado…). Registradas por <code>PUT /v1/tools/{nome}</code>.
+  Cada chamada vai assinada e com o contato definido pelo WA-agent, nunca pelo modelo.</p>
+<div class="card">
+  {% for t in tools %}
+  <div class="item">
+    <span><code>{{ t.name }}</code> {% if t.requires_confirmation %}<span class="badge qr">pede aprovação</span>{% endif %}<br>
+      {{ t.description }}<br><small class="muted">{{ t.url }}</small></span>
+    <button class="{{ '' if t.enabled else 'danger' }}" hx-post="/tools/{{ t.id }}/toggle">{{ 'Ativa' if t.enabled else 'Desativada' }}</button>
+  </div>
+  {% else %}<p class="muted">Nenhuma ferramenta registrada.</p>{% endfor %}
+</div>
+{% endblock %}

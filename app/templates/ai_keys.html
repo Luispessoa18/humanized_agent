@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Chaves de IA · WA-agent{% endblock %}
+{% block content %}
+<h1>Chaves de IA</h1>
+{% include "_provider_keys.html" %}
+<p class="muted">Se o endereço não for <code>https</code>, as conversas e a chave viajam sem cifra até o provedor.</p>
+{% endblock %}

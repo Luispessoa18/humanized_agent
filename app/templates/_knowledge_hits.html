@@ -1,0 +1,4 @@
+{% for e, s in hits %}
+<div class="item"><span><strong>{{ e.title }}</strong><br><small>{{ e.answer[:240] }}</small></span>
+  <span class="badge connected">{{ '%.0f'|format(s * 100) }}%</span></div>
+{% else %}<p class="muted">Nada aprovado cobre isso: o agente não responderia com base em conhecimento.</p>{% endfor %}

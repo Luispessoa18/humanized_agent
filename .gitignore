@@ -1,0 +1,32 @@
+# Ambiente e dependências
+.venv/
+node_modules/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Dados salvos: bancos, sessões do WhatsApp, logs, backups (nunca versionar)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.bak
+*.bak-*
+*.log
+sidecar/data/
+
+# Segredos (use .env.example como modelo)
+.env
+.env.*
+!.env.example
+
+# Editor / sistema
+.idea/
+.vscode/
+.claude/
+Thumbs.db
+.DS_Store

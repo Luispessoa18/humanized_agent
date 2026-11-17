@@ -1,0 +1,17 @@
+<div id="state" class="card" hx-get="/channels/{{ ch.id }}/state" hx-trigger="every 3s" hx-swap="outerHTML">
+  <p><span class="badge {{ ch.status }}">{{ STATUS_LABEL.get(ch.status, ch.status) }}</span>
+    {% if ch.phone %} {{ ch.phone }}{% endif %}</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if qr %}
+    <img class="qr" src="{{ qr }}" alt="QR code do WhatsApp" width="320" height="320">
+    <p class="muted">WhatsApp → Aparelhos conectados → Conectar um aparelho.</p>
+  {% endif %}
+  <div class="row">
+    {% if ch.status in ('connected', 'qr', 'connecting') %}
+      <button class="danger" hx-post="/channels/{{ ch.id }}/logout" hx-target="#state" hx-swap="outerHTML"
+              hx-confirm="Desconectar este número?">Desconectar</button>
+    {% else %}
+      <button hx-post="/channels/{{ ch.id }}/start" hx-target="#state" hx-swap="outerHTML">Conectar</button>
+    {% endif %}
+  </div>
+</div>

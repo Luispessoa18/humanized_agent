@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Teste · {{ conv.contact.display }}{% endblock %}
+{% block content %}
+<p><a href="/simulator">← Simulador</a></p>
+<div class="simhead">
+  <h1>Testando {{ agent.name }} <small class="muted">como {{ conv.contact.display }}</small></h1>
+  <button class="danger" hx-post="/simulator/{{ conv.id }}/reset" hx-confirm="Apagar este teste e começar de novo?">Recomeçar / trocar de pessoa</button>
+</div>
+<section class="card chat">
+    <div id="simbody" hx-get="/simulator/{{ conv.id }}/body" hx-trigger="every 5s [!document.activeElement || document.activeElement.name !== 'text' || !document.activeElement.value]" hx-swap="innerHTML">
+      {% include "_sim_body.html" %}
+    </div>
+    <form class="row composer" hx-post="/simulator/{{ conv.id }}/send" hx-target="#simbody" hx-swap="innerHTML"
+          hx-indicator="#thinking" hx-disabled-elt="find button"
+          hx-on::after-request="if (event.detail.successful) this.reset()">
+      <input name="text" placeholder="Escreva como o cliente escreveria…" autocomplete="off" required maxlength="4000" autofocus>
+      <button>Enviar</button>
+    </form>
+    <p id="thinking" class="muted htmx-indicator">O agente está pensando…</p>
+</section>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Webhooks · WA-agent{% endblock %}
+{% block content %}
+<h1>Webhooks de saída</h1>
+<p class="muted">O WA-agent avisa o seu sistema destes eventos: {{ events|join(', ') }}. Cada envio é assinado (<code>X-WA-Signature</code>) e reenviado se falhar.</p>
+<form class="row" hx-post="/webhooks" hx-target="#wh" hx-swap="outerHTML">
+  <input name="url" placeholder="https://seu-sistema/webhooks/wa-agent" required maxlength="500">
+  <button>Adicionar</button>
+</form>
+{% include "_webhooks_body.html" %}
+{% endblock %}

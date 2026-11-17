@@ -1,0 +1,19 @@
+<div id="keys">
+  {% if new_key %}
+  <div class="card notice">
+    <strong>Copie agora — a chave não será mostrada de novo:</strong>
+    <code class="secret">{{ new_key }}</code>
+  </div>
+  {% endif %}
+  <div class="card">
+    {% for k in keys %}
+    <div class="item">
+      <span><strong>{{ k.name }}</strong> · <code>{{ k.prefix }}…</code>
+        <small class="muted">criada {{ k.created_at|localtime }}{% if k.last_used_at %} · usada {{ k.last_used_at|localtime }}{% endif %}</small></span>
+      {% if k.revoked_at %}<span class="badge logged_out">Revogada</span>
+      {% else %}<button class="danger" hx-post="/keys/{{ k.id }}/revoke" hx-target="#keys" hx-swap="outerHTML"
+                        hx-confirm="Revogar esta chave?">Revogar</button>{% endif %}
+    </div>
+    {% else %}<p class="muted">Nenhuma chave.</p>{% endfor %}
+  </div>
+</div>

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Conexões · WA-agent{% endblock %}
+{% block content %}
+<h1>Conexões com outros sistemas</h1>
+<p class="muted">Cadastre o CRM (ou outro sistema) uma vez: endereço e a chave dele. O agente passa a <strong>ler</strong> dados do cliente
+  (etapa, tags, campos) e a <strong>agir</strong> nele (ex.: mudar a etapa) por ferramentas HTTP.
+  A chave fica <strong>cifrada</strong>, nunca é mostrada de novo e nunca vai para a IA.</p>
+
+<form hx-post="/connections" hx-target="#note" hx-swap="innerHTML" class="card">
+  <h2>Nova conexão (ou atualizar uma existente pelo mesmo nome)</h2>
+  <div class="grid2">
+    <label>Nome (ex.: crm) <input name="name" required maxlength="60" placeholder="crm"></label>
+    <label>URL base da API <input name="base_url" required maxlength="300" placeholder="https://api.seucrm.com/v1"></label>
+    <label>Como a chave é enviada
+      <select name="auth_type">
+        <option value="bearer">Authorization: Bearer (padrão)</option>
+        <option value="header">Cabeçalho com nome próprio (ex.: X-API-Key)</option>
+        <option value="query">Parâmetro na URL (?api_key=…)</option>
+        <option value="basic">Usuário e senha (Basic)</option>
+        <option value="none">Sem autenticação</option>
+      </select></label>
+    <label>Nome do cabeçalho/parâmetro (ou usuário, no Basic) <input name="auth_name" maxlength="60" placeholder="X-API-Key"></label>
+    <label>Chave do sistema <input name="credential" type="password" autocomplete="new-password" maxlength="500"
+      placeholder="deixe em branco para manter a atual"></label>
+    <label>…ou variável de ambiente <input name="credential_ref" maxlength="80" placeholder="env:CRM_TOKEN"></label>
+  </div>
+  <label>Cabeçalhos fixos (um por linha, <code>Nome: valor</code>; não coloque a chave aqui)
+    <textarea name="extra_headers" rows="2" placeholder="X-Tenant: minha-empresa"></textarea></label>
+  <label class="check"><input type="checkbox" name="clear_credential"> Apagar a chave guardada</label>
+  <div class="row"><button>Salvar conexão</button><span id="note"></span></div>
+</form>
+
+<div class="card">
+  {% for c in conns %}
+  <div class="item">
+    <span><strong>{{ c.name }}</strong> {% if not c.enabled %}<span class="badge logged_out">desativada</span>{% endif %}<br>
+      <code>{{ c.base_url }}</code><br>
+      <small class="muted">{{ {'bearer':'Bearer','header':'Cabeçalho '~(c.auth_name or ''),'query':'Parâmetro '~(c.auth_name or ''),'basic':'Basic','none':'sem autenticação'}[c.auth_type] }}
+        · {% if c.has_credential %}chave guardada{% if c.credential_hint %} (termina em <code>{{ c.credential_hint }}</code>){% endif %}{% if c.credential_ref %} ({{ c.credential_ref }}){% endif %}{% else %}sem chave{% endif %}</small></span>
+    <span class="row">
+      <form class="row" hx-post="/connections/{{ c.name }}/test" hx-target="#t-{{ c.name }}" hx-swap="innerHTML">
+        <input name="path" value="/" size="10" aria-label="Caminho para testar"><button>Testar</button></form>
+      <button class="danger" hx-post="/connections/{{ c.name }}/delete" hx-target="#t-{{ c.name }}" hx-confirm="Apagar esta conexão?">Apagar</button>
+    </span>
+  </div>
+  <div id="t-{{ c.name }}"></div>
+  {% else %}<p class="muted">Nenhuma conexão.</p>{% endfor %}
+</div>
+{% endblock %}

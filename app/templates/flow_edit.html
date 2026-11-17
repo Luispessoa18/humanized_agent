@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ f.name }} · Fluxos{% endblock %}
+{% block content %}
+<p><a href="/flows">← Fluxos</a></p>
+<h1>{{ f.name }}</h1>
+<div class="card"><h2>Mapa do fluxo</h2><div class="graphwrap">{{ svg }}</div>
+  <p class="muted">Linhas tracejadas voltam a um bloco anterior. Blocos soltos (sem seta chegando) nunca são alcançados.</p></div>
+<form hx-post="/flows/{{ f.id }}" hx-target="#note" hx-swap="innerHTML" class="card">
+  <h2>Definição (JSON)</h2>
+  <textarea name="definition" rows="24" spellcheck="false" class="mono">{{ text }}</textarea>
+  <p class="muted">Blocos: <code>message</code>, <code>question</code> (guarda em <code>var</code>), <code>menu</code>, <code>condition</code>,
+    <code>tool</code>, <code>ai</code>, <code>handoff</code>, <code>end</code>. Textos aceitam <code>{{ '{{contact.first_name}}' }}</code>, variáveis do fluxo e do CRM
+    (<code>{{ '{{tags}}' }}</code>, <code>{{ '{{crm_etapa}}' }}</code>).</p>
+  <div class="row"><button>Validar e salvar</button><span id="note"></span>
+    <button type="button" class="danger" hx-post="/flows/{{ f.id }}/delete" hx-confirm="Apagar este fluxo?">Apagar</button></div>
+</form>
+{% endblock %}

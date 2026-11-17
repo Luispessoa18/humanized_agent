@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}WA-agent{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js"></script>
+</head>
+<body hx-headers='{"X-CSRF": "{{ csrf }}"}'>
+{% if active is defined %}
+<header class="top">
+  <strong class="brand">WA-agent</strong>
+  <nav>
+    <a href="/channels" class="{{ 'on' if active == 'channels' }}">Canais</a>
+    <a href="/inbox" class="{{ 'on' if active == 'inbox' }}">Conversas</a>
+    <a href="/simulator" class="{{ 'on' if active == 'simulator' }}">Simulador</a>
+    <a href="/agents" class="{{ 'on' if active == 'agents' }}">Agentes</a>
+    <a href="/flows" class="{{ 'on' if active == 'flows' }}">Fluxos</a>
+    <a href="/connections" class="{{ 'on' if active == 'connections' }}">Conexões</a>
+    <a href="/ai-keys" class="{{ 'on' if active == 'aikeys' }}">Chaves de IA</a>
+    <a href="/approvals" class="{{ 'on' if active == 'approvals' }}">Aprovações</a>
+    <a href="/tools" class="{{ 'on' if active == 'tools' }}">Ferramentas</a>
+    <a href="/webhooks" class="{{ 'on' if active == 'webhooks' }}">Webhooks</a>
+    <a href="/keys" class="{{ 'on' if active == 'keys' }}">Chaves de API</a>
+  </nav>
+  <button class="link" hx-post="/logout">Sair</button>
+</header>
+{% endif %}
+<main>{% block content %}{% endblock %}</main>
+</body>
+</html>

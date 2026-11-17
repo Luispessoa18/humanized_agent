@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Aprovações · WA-agent{% endblock %}
+{% block content %}
+<h1>Aprovações</h1>
+<p class="muted">Ações sensíveis pedidas pela IA ficam aqui até uma pessoa aprovar. Só depois disso o seu sistema é chamado.</p>
+<div class="card">
+  {% for p in rows %}
+  <div class="item">
+    <span><code>{{ p.tool_name }}</code> <small class="muted">{{ p.created_at|localtime }}</small><br>
+      <small>{{ p.arguments | tojson }}</small><br>
+      <a href="/inbox/{{ p.conversation_id }}">abrir conversa</a>
+      {% if p.decided_by %}<small class="muted"> · decidida por {{ p.decided_by }}</small>{% endif %}</span>
+    {% if p.status == 'pending' %}
+    <span class="row">
+      <button hx-post="/approvals/{{ p.id }}/approve" hx-confirm="Aprovar e executar esta ação?">Aprovar</button>
+      <button class="danger" hx-post="/approvals/{{ p.id }}/reject">Rejeitar</button>
+    </span>
+    {% else %}<span class="badge {{ {'done':'connected','rejected':'logged_out','failed':'logged_out'}.get(p.status,'') }}">{{ {'done':'executada','rejected':'rejeitada','failed':'falhou'}.get(p.status, p.status) }}</span>{% endif %}
+  </div>
+  {% else %}<p class="muted">Nada pendente.</p>{% endfor %}
+</div>
+{% endblock %}

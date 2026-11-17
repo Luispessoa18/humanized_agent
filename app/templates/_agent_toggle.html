@@ -1,0 +1,2 @@
+<button id="tg-{{ a.id }}" class="{{ '' if a.enabled else 'danger' }}" hx-post="/agents/{{ a.id }}/toggle"
+        hx-target="#tg-{{ a.id }}" hx-swap="outerHTML">{{ 'Ativo — desativar' if a.enabled else 'Desativado — ativar' }}</button>

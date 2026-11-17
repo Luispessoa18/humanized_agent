@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Decisões · {{ a.name }}{% endblock %}
+{% block content %}
+<p><a href="/agents/{{ a.id }}">← {{ a.name }}</a> · <a href="/agents/{{ a.id }}/knowledge">Conhecimento</a></p>
+<h1>Decisões de {{ a.name }}</h1>
+<p class="muted">O caminho de cada resposta: o que chegou, o que o modelo pediu, quais ferramentas rodaram e por que transferiu.
+  Custo estimado dos últimos {{ runs|length }} turnos: US$ {{ '%.4f'|format(total) }}.</p>
+<div class="card">
+  {% for r in runs %}
+  <details class="run">
+    <summary>
+      <span class="badge {{ {'ok':'connected','handoff':'qr','error':'logged_out','skipped':'','discarded':''}.get(r.status,'') }}">{{ {'ok':'respondeu','handoff':'transferiu','error':'erro','skipped':'fora do horário','discarded':'descartado'}.get(r.status, r.status) }}</span>
+      <small class="muted">{{ r.created_at|localtime }}</small>
+      “{{ r.input_preview or '' }}”
+    </summary>
+    <div class="graphwrap">{{ trace_graph(r.input_preview, r.trace, r.status, r.reply_preview, r.error) }}</div>
+    <ol class="trace">
+      <li><strong>Entrada:</strong> {{ r.input_preview or '—' }}</li>
+      {% for s in r.trace %}
+        {% if s.step == 'model' %}<li><strong>Modelo</strong> ({{ s.tokens_in }} → {{ s.tokens_out }} tokens){% if s.tools_requested %} pediu: <code>{{ s.tools_requested|join(', ') }}</code>{% endif %}{% if s.text %} — “{{ s.text }}”{% endif %}</li>
+        {% elif s.step == 'tool' %}<li><strong>Ferramenta</strong> <code>{{ s.name }}</code> → {{ s.status }}{% if s.args %} <small class="muted">{{ s.args }}</small>{% endif %}{% if s.message %} — {{ s.message }}{% endif %}</li>
+        {% elif s.step == 'handoff' %}<li><strong>Transferiu:</strong> {{ s.reason }}</li>
+        {% elif s.step == 'guard' %}<li><strong>Trava de segurança:</strong> {{ s.note }}</li>
+        {% elif s.step == 'knowledge' %}<li><strong>Conhecimento:</strong> {% if s.hits %}{% for h in s.hits %}{{ h.title }} ({{ '%.0f'|format(h.score * 100) }}%){{ ', ' if not loop.last }}{% endfor %}{% else %}nada aprovado cobre esta pergunta{% endif %}</li>
+        {% elif s.step == 'crm' %}<li><strong>CRM:</strong> {{ s.note }}{% if s.fields %} — campos: {{ s.fields|join(', ') }}{% endif %}</li>
+        {% elif s.step == 'flow' %}<li><strong>Fluxo</strong> · {{ s.node }} ({{ s.type }}){% if s.note %} — {{ s.note }}{% endif %}</li>
+        {% elif s.step == 'timing' %}<li><strong>Tempo</strong>{% if s.simulated %} (simulado: o teste não espera de verdade){% endif %}:
+      {% if s.kind == 'off' %}sem tempo de leitura{% else %}{{ 'leria' if s.simulated else 'leu' }} em {{ s.read_seconds }} s ({{ 'conversa parada' if s.kind == 'cold' else 'chat aberto' }}){% endif %};
+      {{ 'digitaria' if s.simulated else 'digitou' }} {% if s.typing_seconds %}{{ s.typing_seconds|join(' s + ') }} s{% else %}sem digitação{% endif %}; modelo levou {{ s.model_seconds }} s</li>
+        {% elif s.step == 'schedule' %}<li><strong>Horário:</strong> {{ s.note }}{% if s.auto_message_sent %} (mensagem de ausência enviada){% endif %}</li>
+        {% endif %}
+      {% endfor %}
+      {% if r.error %}<li class="error"><strong>Erro:</strong> {{ r.error }}</li>{% endif %}
+      <li><strong>Resposta:</strong> {{ r.reply_preview or '—' }}</li>
+    </ol>
+    <small class="muted">US$ {{ '%.4f'|format(r.cost_usd) }} · <a href="/inbox/{{ r.conversation_id }}">abrir conversa</a></small>
+  </details>
+  {% else %}<p class="muted">Ainda não houve turnos deste agente.</p>{% endfor %}
+</div>
+{% endblock %}

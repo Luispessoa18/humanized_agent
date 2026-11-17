@@ -1,0 +1,20 @@
+{
+  "name": "wa-agent-sidecar",
+  "version": "0.1.0",
+  "private": true,
+  "description": "WhatsApp dos atendentes por QR code (Baileys). Fala só com o servidor WA-agent.",
+  "type": "module",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/messages.test.js"
+  },
+  "dependencies": {
+    "baileys": "7.0.0-rc14",
+    "pino": "9.6.0",
+    "qrcode": "1.5.4"
+  }
+}

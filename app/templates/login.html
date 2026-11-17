@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Entrar · WA-agent{% endblock %}
+{% block content %}
+<form method="post" action="/login" class="card narrow">
+  <h1>WA-agent</h1>
+  <label>Senha do administrador
+    <input type="password" name="password" autofocus required>
+  </label>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <button type="submit">Entrar</button>
+</form>
+{% endblock %}

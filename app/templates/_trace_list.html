@@ -1,0 +1,17 @@
+<ol class="trace">
+  {% for s in r.trace %}
+    {% if s.step == 'model' %}<li><strong>Modelo</strong> ({{ s.tokens_in }} → {{ s.tokens_out }} tokens){% if s.tools_requested %} pediu: <code>{{ s.tools_requested|join(', ') }}</code>{% endif %}{% if s.text %} — “{{ s.text }}”{% endif %}</li>
+    {% elif s.step == 'tool' %}<li><strong>Ferramenta</strong> <code>{{ s.name }}</code> → {{ s.status }}{% if s.args %} <small class="muted">{{ s.args }}</small>{% endif %}{% if s.message %} — {{ s.message }}{% endif %}</li>
+    {% elif s.step == 'handoff' %}<li><strong>Transferiu:</strong> {{ s.reason }}</li>
+    {% elif s.step == 'guard' %}<li><strong>Trava de segurança:</strong> {{ s.note }}</li>
+    {% elif s.step == 'knowledge' %}<li><strong>Conhecimento:</strong> {% if s.hits %}{% for h in s.hits %}{{ h.title }} ({{ '%.0f'|format(h.score * 100) }}%){{ ', ' if not loop.last }}{% endfor %}{% else %}nada aprovado cobre esta pergunta{% endif %}</li>
+    {% elif s.step == 'crm' %}<li><strong>CRM:</strong> {{ s.note }}{% if s.fields %} — campos: {{ s.fields|join(', ') }}{% endif %}</li>
+    {% elif s.step == 'flow' %}<li><strong>Fluxo</strong> · {{ s.node }} ({{ s.type }}){% if s.note %} — {{ s.note }}{% endif %}</li>
+    {% elif s.step == 'timing' %}<li><strong>Tempo</strong>{% if s.simulated %} (simulado: o teste não espera de verdade){% endif %}:
+      {% if s.kind == 'off' %}sem tempo de leitura{% else %}{{ 'leria' if s.simulated else 'leu' }} em {{ s.read_seconds }} s ({{ 'conversa parada' if s.kind == 'cold' else 'chat aberto' }}){% endif %};
+      {{ 'digitaria' if s.simulated else 'digitou' }} {% if s.typing_seconds %}{{ s.typing_seconds|join(' s + ') }} s{% else %}sem digitação{% endif %}; modelo levou {{ s.model_seconds }} s</li>
+    {% elif s.step == 'schedule' %}<li><strong>Horário:</strong> {{ s.note }}{% if s.auto_message_sent %} (mensagem de ausência enviada){% endif %}</li>
+    {% endif %}
+  {% endfor %}
+  {% if r.error %}<li class="error"><strong>Erro:</strong> {{ r.error }}</li>{% endif %}
+</ol>

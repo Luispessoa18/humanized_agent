@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Conhecimento · {{ a.name }}{% endblock %}
+{% block content %}
+<p><a href="/agents/{{ a.id }}">← {{ a.name }}</a> · <a href="/agents/{{ a.id }}/decisions">Decisões</a></p>
+<h1>O que {{ a.name }} sabe</h1>
+<p class="muted">Só o que está <strong>aprovado</strong> chega à IA, e chega como dado de apoio (não como ordem). O que a IA não sabe,
+  ela não inventa: confirma ou passa para uma pessoa.</p>
+
+<div class="card">
+  <h2>Ensinar algo</h2>
+  <form hx-post="/agents/{{ a.id }}/knowledge">
+    <label>Assunto <input name="title" required maxlength="200" value="{{ prefill }}" placeholder="Prazo de saque"></label>
+    <label>Resposta correta <textarea name="answer" rows="4" required maxlength="4000" placeholder="O saque é liberado em até 1 dia útil…"></textarea></label>
+    <label>Palavras que o cliente usa (opcional) <input name="keywords" maxlength="300" placeholder="retirada, transferência, sacar"></label>
+    <button>Salvar como aprovado</button>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Testar: o que ele sabe sobre…</h2>
+  <form class="row" hx-post="/agents/{{ a.id }}/knowledge/test" hx-target="#hits" hx-swap="innerHTML">
+    <input name="query" required maxlength="500" placeholder="Pergunta de um cliente"><button>Buscar</button></form>
+  <div id="hits"></div>
+</div>
+
+{% if gaps %}
+<div class="card notice">
+  <h2>Perguntas que ele não soube responder</h2>
+  {% for g in gaps %}<div class="item"><span>“{{ g }}”</span>
+    <a href="/agents/{{ a.id }}/knowledge?title={{ g|urlencode }}">Ensinar</a></div>{% endfor %}
+</div>
+{% endif %}
+
+{% if drafts %}
+<div class="card"><h2>Aguardando aprovação ({{ drafts|length }})</h2>
+  {% for e in drafts %}{% include "_knowledge_item.html" %}{% endfor %}</div>
+{% endif %}
+
+<div class="card"><h2>Aprovado ({{ approved|length }})</h2>
+  {% for e in approved %}{% include "_knowledge_item.html" %}{% else %}<p class="muted">Nada aprovado ainda.</p>{% endfor %}</div>
+
+{% if archived %}
+<details class="card"><summary>Arquivado ({{ archived|length }})</summary>
+  {% for e in archived %}<div class="item"><span>{{ e.title }}</span>
+    <button hx-post="/knowledge/{{ e.id }}/restore">Restaurar como rascunho</button></div>{% endfor %}</details>
+{% endif %}
+{% endblock %}

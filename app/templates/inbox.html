@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Conversas · WA-agent{% endblock %}
+{% block content %}
+<div class="inbox">
+  <aside id="convs" hx-get="/inbox/list{% if conv %}?current={{ conv.id }}{% endif %}" hx-trigger="every 5s" hx-swap="innerHTML">
+    {% include "_conv_list.html" %}
+  </aside>
+  <section class="thread">
+    {% if conv %}
+      <h2><span>{{ conv.contact.display }} <small class="muted">{{ conv.contact.phone or '' }} · {{ conv.channel.name }}</small></span>
+        <span class="row">
+          {% if conv.mode == 'bot' %}<span class="badge connected">IA atendendo</span>
+            <button class="danger" hx-post="/inbox/{{ conv.id }}/mode" hx-vals='{"mode":"human"}'>Assumir</button>
+          {% else %}<span class="badge qr">Atendimento humano{% if conv.handoff_reason %} · {{ conv.handoff_reason }}{% endif %}</span>
+            {% if conv.channel.agent_id %}<button hx-post="/inbox/{{ conv.id }}/mode" hx-vals='{"mode":"bot"}'>Devolver à IA</button>{% endif %}
+          {% endif %}
+        </span></h2>
+      <div id="thread">
+        <div id="msgs" hx-get="/inbox/{{ conv.id }}/messages" hx-trigger="load, every 3s" hx-swap="innerHTML"></div>
+        <form class="row composer" hx-post="/inbox/{{ conv.id }}/send" hx-target="#msgs" hx-swap="innerHTML"
+              hx-on::after-request="if (event.detail.successful) this.reset()">
+          <input name="text" placeholder="Escreva uma mensagem" autocomplete="off" required maxlength="4000">
+          <button>Enviar</button>
+        </form>
+      </div>
+    {% else %}
+      <p class="muted pad">Escolha uma conversa.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Fluxos · WA-agent{% endblock %}
+{% block content %}
+<h1>Fluxos</h1>
+<p class="muted">Roteiros em blocos que rodam <strong>antes</strong> da IA: menu, perguntas, condições (inclusive por tags do CRM),
+  ferramentas, entrega à IA e transferência. Vincule um fluxo ao agente na tela do agente.</p>
+<form class="row" hx-post="/flows" hx-target="#note" hx-swap="innerHTML">
+  <input name="name" placeholder="Nome do fluxo" required maxlength="80"><button>Criar fluxo (com um exemplo)</button></form>
+<span id="note"></span>
+<div class="card">
+  {% for f in rows %}
+  <a class="item" href="/flows/{{ f.id }}"><span><strong>{{ f.name }}</strong>
+    <small class="muted">· {{ f.definition.nodes|length }} blocos · gatilho: {{ 'primeira mensagem' if (f.definition.trigger or {}).get('on') != 'keyword' else 'palavra-chave' }}</small></span>
+    <span class="muted">{% if users[f.id] %}usado por {{ users[f.id]|join(', ') }}{% else %}sem agente{% endif %}</span></a>
+  {% else %}<p class="muted">Nenhum fluxo.</p>{% endfor %}
+</div>
+{% endblock %}

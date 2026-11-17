@@ -1,0 +1,8 @@
+{% set cur = current if current is defined else (conv.id if conv is defined and conv else None) %}
+{% for c in conversations %}
+  <a class="conv {{ 'on' if c.id == cur }}" href="/inbox/{{ c.id }}">
+    <span class="top"><strong>{{ c.contact.display }}</strong><small>{{ c.last_message_at|localtime }}</small></span>
+    <span class="muted">{{ c.last_text or '' }}</span>
+    {% if c.unread %}<span class="unread">{{ c.unread }}</span>{% endif %}
+  </a>
+{% else %}<p class="muted pad">Nenhuma conversa ainda.</p>{% endfor %}

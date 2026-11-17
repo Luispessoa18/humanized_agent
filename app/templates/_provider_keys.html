@@ -1,0 +1,19 @@
+<div class="card">
+  <h2>Chaves de IA</h2>
+  <p class="muted">Cole a chave <strong>uma vez</strong> por provedor: todos os agentes daquele provedor passam a usá-la. Ela fica
+    <strong>cifrada</strong> e não é mostrada de novo (só os 4 últimos caracteres).</p>
+  {% for p in pkeys %}
+  <form class="pk" hx-post="/provider-keys/{{ p.provider }}" hx-target="#pk-{{ p.provider }}" hx-swap="innerHTML">
+    <div class="pk-head"><strong>{{ p.label }}</strong>
+      {% if p.has_key %}<span class="badge connected">chave guardada · termina em {{ p.credential_hint }}</span>{% else %}<span class="badge">sem chave</span>{% endif %}</div>
+    <div class="row">
+      <input name="credential" type="password" autocomplete="new-password" maxlength="500"
+             placeholder="{{ 'cole outra chave para trocar' if p.has_key else 'cole a chave de ' ~ p.label }}">
+      {% if p.needs_url %}<input name="base_url" value="{{ p.base_url or '' }}" maxlength="200" placeholder="endereço, ex.: http://host:20128/v1">{% endif %}
+      <button>Salvar</button>
+      {% if p.has_key %}<button name="clear_credential" value="1" class="danger" hx-confirm="Remover a chave de {{ p.label }}?">Remover</button>{% endif %}
+    </div>
+    <div id="pk-{{ p.provider }}"></div>
+  </form>
+  {% endfor %}
+</div>

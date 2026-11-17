@@ -1,0 +1,20 @@
+<div id="wh">
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  {% if new_secret %}
+  <div class="card notice"><strong>Segredo para validar a assinatura — copie agora, não será mostrado de novo:</strong>
+    <code class="secret">{{ new_secret }}</code></div>
+  {% endif %}
+  <div class="card">
+    {% for w in endpoints %}
+    <div class="item"><span><code>{{ w.url }}</code> <small class="muted">{{ w.events|join(', ') }}</small></span>
+      <button class="{{ '' if w.enabled else 'danger' }}" hx-post="/webhooks/{{ w.id }}/toggle">{{ 'Ativo' if w.enabled else 'Desativado' }}</button></div>
+    {% else %}<p class="muted">Nenhum endpoint.</p>{% endfor %}
+  </div>
+  <h2>Últimas entregas</h2>
+  <div class="card">
+    {% for d in deliveries %}
+    <div class="item"><span><code>{{ d.event }}</code> <small class="muted">{{ d.created_at|localtime }} · tentativas: {{ d.attempts }}{% if d.last_error %} · {{ d.last_error }}{% endif %}</small></span>
+      <span class="badge {{ {'done':'connected','pending':'qr','failed':'logged_out'}.get(d.status,'') }}">{{ {'done':'entregue','pending':'pendente','failed':'falhou'}.get(d.status, d.status) }}</span></div>
+    {% else %}<p class="muted">Nada enviado ainda.</p>{% endfor %}
+  </div>
+</div>

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Simulador · WA-agent{% endblock %}
+{% block content %}
+<h1>Simulador de conversa</h1>
+<p class="muted">Converse com o agente aqui, sem WhatsApp, fingindo ser um cliente. Usa o mesmo motor das conversas reais
+  (fluxo, conhecimento, CRM, ferramentas) e mostra por dentro o caminho de cada resposta. Nada é enviado a WhatsApp nem a webhooks.</p>
+
+<form hx-post="/simulator/start" hx-target="#note" hx-swap="innerHTML" class="card">
+  <h2>1. Qual agente você quer testar?</h2>
+  <label><select name="agent_id" required>
+    {% for a in agents %}<option value="{{ a.id }}">{{ a.name }}{{ '' if a.enabled else ' (desativado)' }} — {{ a.provider }}/{{ a.model }}</option>
+    {% else %}<option value="">Crie um agente primeiro</option>{% endfor %}</select></label>
+
+  <h2>2. Quem está falando?</h2>
+  <label class="check"><input type="radio" name="who" value="unknown" checked onchange="document.getElementById('reg').hidden = true">
+    <span><strong>Número desconhecido</strong> — ninguém o conhece (sem cadastro, sem tags). Nada fica salvo depois do teste.</span></label>
+  <label class="check"><input type="radio" name="who" value="registered" onchange="document.getElementById('reg').hidden = false">
+    <span><strong>Cliente cadastrado</strong> — já existe no sistema (nome, id do CRM, tags e campos).</span></label>
+
+  <div id="reg" hidden class="card">
+    <label>Escolher um contato existente
+      <select name="contact_id"><option value="">— ou preencha abaixo para criar/atualizar —</option>
+        {% for c in contacts %}<option value="{{ c.id }}">{{ c.display }}{% if c.external_id %} · {{ c.external_id }}{% endif %}{% if c.tags %} · {{ c.tags|join(', ') }}{% endif %}</option>{% endfor %}</select></label>
+    <div class="grid2">
+      <label>Telefone <input name="phone" placeholder="+55 11 98888-7777"></label>
+      <label>Id no seu sistema (external_id) <input name="external_id" placeholder="lead-42"></label>
+      <label>Tags (separadas por vírgula) <input name="tags" placeholder="vip, b2b"></label>
+    </div>
+    <label>Campos, um por linha (<code>Campo=valor</code>)
+      <textarea name="attrs" rows="3" placeholder="Plano=Pro&#10;Limite=5000"></textarea></label>
+  </div>
+  <label>Nome que aparece no WhatsApp (opcional) <input name="name" maxlength="160" placeholder="Maria Souza"></label>
+
+  <h2>3. Opções do teste</h2>
+  <label class="check"><input type="checkbox" name="ignore_hours"> Ignorar o horário de atendimento (testar mesmo fora do horário)</label>
+  <label class="check"><input type="checkbox" name="real_tools">
+    <span><strong>Executar ferramentas de verdade</strong> — consulta/age no seu CRM e sistemas. Desligado, as ferramentas respondem “simulado”.
+      Ações que pedem aprovação continuam pedindo.</span></label>
+
+  <div class="row"><button>Iniciar conversa de teste</button><span id="note"></span></div>
+</form>
+
+{% if tests %}
+<div class="card"><h2>Testes recentes</h2>
+  {% for t in tests %}<a class="item" href="/simulator/{{ t.id }}"><span><strong>{{ t.contact.display }}</strong>
+    <small class="muted">· {{ t.channel.name }} · {{ t.last_text or 'sem mensagens' }}</small></span>
+    <small class="muted">{{ t.last_message_at|localtime }}</small></a>{% endfor %}</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,25 @@
+services:
+  server:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      WA_ENV: ${WA_ENV:-dev}
+      WA_ADMIN_PASSWORD: ${WA_ADMIN_PASSWORD:-admin}
+      WA_SECRET_KEY: ${WA_SECRET_KEY:-dev-secret-key-change-me-0123456789abcdef}
+      WA_SIDECAR_SECRET: ${WA_SIDECAR_SECRET:-dev-sidecar-secret-change-me-0123456789}
+      WA_DATABASE_URL: sqlite:////srv/data/wa-agent.db
+      WA_SIDECAR_URL: http://sidecar:3010
+    volumes: [wa-data:/srv/data]
+    depends_on: [sidecar]
+
+  sidecar:
+    build: ./sidecar
+    environment:
+      WA_SIDECAR_SECRET: ${WA_SIDECAR_SECRET:-dev-sidecar-secret-change-me-0123456789}
+      WA_AGENT_URL: http://server:8000
+    volumes: [wa-sessions:/data/sessions]
+    # Sem "ports": só o servidor fala com o sidecar.
+
+volumes:
+  wa-data:
+  wa-sessions:

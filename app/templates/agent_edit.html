@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block title %}{{ a.name }} · WA-agent{% endblock %}
+{% block content %}
+<p><a href="/agents">← Agentes</a> · <a href="/agents/{{ a.id }}/knowledge">Conhecimento</a> · <a href="/agents/{{ a.id }}/decisions">Ver decisões</a></p>
+<h1>{{ a.name }} {% include "_agent_toggle.html" %}</h1>
+
+{% include "_provider_keys.html" %}
+
+<form hx-post="/agents/{{ a.id }}" hx-target="#note" hx-swap="innerHTML">
+  <div class="card">
+    <h2>Identidade</h2>
+    <label>Nome <input name="name" value="{{ a.name }}" maxlength="120" required></label>
+    <label>Prompt base (o que o agente é e como trabalha)
+      <textarea name="system_prompt" rows="8" maxlength="8000">{{ a.system_prompt }}</textarea></label>
+    <label>Personalidade (tom, jeito de falar)
+      <textarea name="personality" rows="3" maxlength="2000">{{ a.personality }}</textarea></label>
+    <label>Mensagem ao transferir para uma pessoa
+      <textarea name="handoff_message" rows="2" maxlength="500">{{ a.handoff_message }}</textarea></label>
+  </div>
+
+  <div class="card">
+    <h2>Modelo</h2>
+    <div class="grid2">
+      <label>Provedor
+        <select name="provider">
+          {% for p, t in [('anthropic','Claude (Anthropic)'),('openrouter','OpenRouter'),('9router','9router (endereço próprio)'),('local','Modelo local (OpenAI-compatível)'),('fake','Teste (sem IA)')] %}
+          <option value="{{ p }}" {{ 'selected' if a.provider == p }}>{{ t }}</option>{% endfor %}
+        </select></label>
+      <label>Modelo <input name="model" value="{{ a.model }}" maxlength="80" placeholder="claude-sonnet-5-5 · openai/gpt-4o-mini · oc/deepseek-v4.1-flash-free"></label>
+      <label>Temperatura (0 a 1) <input name="temperature" type="number" step="0.1" min="0" max="1" value="{{ a.temperature }}"></label>
+      <label>Máx. de tokens da resposta <input name="max_tokens" type="number" min="64" max="4096" value="{{ a.max_tokens }}"></label>
+    </div>
+    {% set pk = (pkeys | selectattr('provider', 'equalto', a.provider) | list | first) if a.provider in ('anthropic','openrouter','9router','local') else None %}
+    {% if pk %}<p>{% if pk.has_key %}<span class="badge connected">Chave de {{ pk.label }} guardada</span>{% elif a.provider == 'local' %}<span class="badge">Sem chave (modelo local não precisa)</span>{% else %}<span class="badge logged_out">Falta a chave de {{ pk.label }}</span> — cole acima, em <em>Chaves de IA</em>.{% endif %}</p>{% endif %}
+    <details><summary>Avançado: usar variável de ambiente ou outro endereço só neste agente</summary>
+      <div class="grid2">
+        <label>Variável de ambiente da chave (substitui a chave guardada)
+          <input name="credential_ref" value="{{ a.credential_ref or '' }}" placeholder="env:ANTHROPIC_API_KEY"></label>
+        <label>Endereço só deste agente <input name="base_url" value="{{ a.base_url or '' }}" placeholder="http://host:20128/v1"></label>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>Horário de atendimento</h2>
+    <label class="check"><input type="checkbox" name="sched_enabled" {{ 'checked' if sched.enabled }}> Responder só dentro do horário</label>
+    <label>Fuso <input name="sched_tz" value="{{ sched.timezone or 'America/Sao_Paulo' }}"></label>
+    <table class="days">
+      {% for d in days %}{% set span = (sched.days or {}).get(d) or ['', ''] %}
+      <tr><td>{{ day_label[d] }}</td>
+        <td><input type="time" name="day_{{ d }}_start" value="{{ span[0] }}"></td>
+        <td>até</td><td><input type="time" name="day_{{ d }}_end" value="{{ span[1] }}"></td></tr>
+      {% endfor %}
+    </table>
+    <p class="muted">Deixe em branco os dias sem atendimento.</p>
+    <label>Mensagem fora do horário (enviada uma vez)
+      <textarea name="sched_ooh" rows="2" maxlength="500">{{ sched.out_of_hours_message or '' }}</textarea></label>
+  </div>
+
+  <div class="card">
+    <h2>Naturalidade (humanização)</h2>
+    <p class="muted">O agente age como uma pessoa: <strong>lê</strong> a mensagem (com tique azul), <strong>digita</strong> pelo tempo que levaria para escrever a resposta
+      e só então envia. Esses são os padrões; ajuste se quiser mais rápido ou mais lento.</p>
+
+    <h3>Tempo de leitura</h3>
+    <label class="check"><input type="checkbox" name="read_enabled" {{ 'checked' if hz.read_delay.enabled }}> Simular tempo de leitura antes de responder</label>
+    <div class="grid2">
+      <label>Conversa parada: considerar após (s) <input name="idle_after" type="number" min="30" max="604800" value="{{ hz.read_delay.idle_after_seconds|int }}"></label>
+      <span></span>
+      <label>Conversa parada — leitura mínima (s) <input name="cold_min" type="number" step="1" min="0" max="600" value="{{ hz.read_delay.cold_min|int }}"></label>
+      <label>Conversa parada — leitura máxima (s) <input name="cold_max" type="number" step="1" min="0" max="600" value="{{ hz.read_delay.cold_max|int }}"></label>
+      <label>Chat aberto — leitura mínima (s) <input name="warm_min" type="number" step="0.5" min="0" max="120" value="{{ hz.read_delay.warm_min }}"></label>
+      <label>Chat aberto — leitura máxima (s) <input name="warm_max" type="number" step="0.5" min="0" max="120" value="{{ hz.read_delay.warm_max }}"></label>
+    </div>
+    <p class="muted"><strong>Conversa parada</strong> (sem troca há mais tempo que o limite acima): o agente demora entre {{ hz.read_delay.cold_min|int }} e {{ hz.read_delay.cold_max|int }} s,
+      sorteados, para "ver" a mensagem. <strong>Chat aberto</strong>: responde mais rápido, com só {{ hz.read_delay.warm_min }} a {{ hz.read_delay.warm_max }} s de leitura.</p>
+
+    <h3>Digitação</h3>
+    <label class="check"><input type="checkbox" name="typing" {{ 'checked' if hz.typing }}> Mostrar "digitando…" e esperar o tempo de digitar</label>
+    <div class="grid2">
+      <label>Velocidade de digitação (caracteres/s) <input name="chars_per_second" type="number" step="0.5" min="1" max="100" value="{{ hz.chars_per_second }}"></label>
+      <label>Variação aleatória (0 a 0,9) <input name="typing_jitter" type="number" step="0.05" min="0" max="0.9" value="{{ hz.typing_jitter }}"></label>
+      <label>Tempo mínimo de digitar (s) <input name="min_typing" type="number" step="0.5" min="0" max="30" value="{{ hz.min_typing_seconds }}"></label>
+      <label>Tempo máximo de digitar (s) <input name="max_typing" type="number" step="1" min="1" max="120" value="{{ hz.max_typing_seconds|int }}"></label>
+    </div>
+    <p class="muted">Média humana no celular ≈ 4 caracteres por segundo: uma resposta de 120 caracteres leva cerca de {{ (120 / hz.chars_per_second)|round|int }} s (±{{ (hz.typing_jitter * 100)|int }}%).
+      O tempo que o modelo já levou pensando é descontado.</p>
+
+    <h3>Outros</h3>
+    <div class="grid2">
+      <label>Esperar para juntar mensagens seguidas (s) <input name="wait_seconds" type="number" step="0.5" min="0" max="60" value="{{ hz.wait_seconds }}"></label>
+      <label>Máx. de balões por resposta <input name="max_balloons" type="number" min="1" max="6" value="{{ hz.max_balloons }}"></label>
+    </div>
+  </div>
+  </div>
+
+  <div class="card">
+    <h2>Fluxo</h2>
+    <label>Roda antes da IA (opcional)
+      <select name="flow_id"><option value="">Nenhum — a IA atende direto</option>
+        {% for fl in flows_list %}<option value="{{ fl.id }}" {{ 'selected' if a.flow_id == fl.id }}>{{ fl.name }}</option>{% endfor %}</select></label>
+  </div>
+
+  <div class="card">
+    <h2>Dados do cliente no CRM</h2>
+    <p class="muted">A cada atendimento o agente consulta o CRM e usa o que voltar (etapa, tags, plano…) para personalizar. Os valores entram na conversa
+      como <strong>dados</strong>, e os mesmos campos viram variáveis <code>crm_…</code> nos fluxos. Tags e campos que o CRM envia
+      por <code>POST /v1/contacts</code> também são usados.</p>
+    <div class="grid2">
+      <label>Conexão
+        <select name="crm_connection"><option value="">Não consultar o CRM</option>
+          {% for c in conns_list %}<option value="{{ c.name }}" {{ 'selected' if crm.connection == c.name }}>{{ c.name }}</option>{% endfor %}</select></label>
+      <label>Guardar por (segundos) <input name="crm_ttl" type="number" min="0" max="3600" value="{{ crm.ttl_seconds if crm.ttl_seconds is defined else 300 }}"></label>
+    </div>
+    <label>Caminho (GET) — pode usar <code>{{ '{contact.external_id}' }}</code>, <code>{{ '{contact.phone_digits}' }}</code>
+      <input name="crm_path" value="{{ crm.path or '' }}" placeholder="/contacts/{contact.external_id}"></label>
+    <label>Campos a ler, um por linha: <code>Rótulo=caminho.na.resposta</code>
+      <textarea name="crm_fields" rows="4" placeholder="Etapa=stage.name&#10;Tags=tags.*.name&#10;Plano=custom_fields.plan">{% for k, v in (crm.fields or {}).items() %}{{ k }}={{ v }}
+{% endfor %}</textarea></label>
+  </div>
+
+  <div class="card">
+    <h2>Ferramentas permitidas</h2>
+    <label class="check"><input type="checkbox" name="allowed_all" {{ 'checked' if '*' in a.allowed_tools }}> Todas as ferramentas registradas</label>
+    {% for t in tools %}
+    <label class="check"><input type="checkbox" name="allowed" value="{{ t.name }}" {{ 'checked' if t.name in a.allowed_tools }}>
+      <code>{{ t.name }}</code> {{ t.description }} {% if t.requires_confirmation %}<span class="badge qr">pede aprovação</span>{% endif %}</label>
+    {% else %}<p class="muted">Nenhuma ferramenta registrada. O sistema hospedeiro registra por <code>PUT /v1/tools/{nome}</code>.</p>{% endfor %}
+    <p class="muted">A transferência para uma pessoa está sempre disponível.</p>
+  </div>
+
+  <div class="card">
+    <h2>Canais que usam este agente</h2>
+    {% for c in channels %}
+    <label class="check"><input type="checkbox" name="channels" value="{{ c.id }}" {{ 'checked' if c.agent_id == a.id }}>
+      {{ c.name }} <small class="muted">({{ 'externo' if c.kind == 'external' else 'WhatsApp QR' }})</small></label>
+    {% else %}<p class="muted">Nenhum canal ainda.</p>{% endfor %}
+  </div>
+
+  <div class="row"><button>Salvar</button><span id="note"></span></div>
+</form>
+{% endblock %}

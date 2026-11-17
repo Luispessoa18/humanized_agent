@@ -1,0 +1,9 @@
+<div class="msgs">
+  {% for m in messages %}
+    <div class="msg {{ m.direction }}">
+      <p>{{ m.text }}</p>
+      <small>{{ m.created_at|localtime('%H:%M') }}{% if m.direction == 'out' %} · {{ {'pending':'enviando','sent':'enviada','delivered':'entregue','read':'lida','failed':'falhou'}.get(m.status, m.status) }}{% endif %}</small>
+    </div>
+  {% endfor %}
+</div>
+{% if error %}<p class="error pad">{{ error }}</p>{% endif %}

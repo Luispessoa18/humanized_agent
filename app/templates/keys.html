@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Chaves de API · WA-agent{% endblock %}
+{% block content %}
+<h1>Chaves de API</h1>
+<p class="muted">Use <code>Authorization: Bearer wak_…</code> na API <code>/v1</code> (documentação em <a href="/docs">/docs</a>).</p>
+<form class="row" hx-post="/keys" hx-target="#keys" hx-swap="outerHTML">
+  <input name="name" placeholder="Nome (ex.: gateway-ops)" required maxlength="120">
+  <button>Criar chave</button>
+</form>
+{% include "_keys_table.html" %}
+{% endblock %}

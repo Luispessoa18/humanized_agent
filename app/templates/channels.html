@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Canais · WA-agent{% endblock %}
+{% block content %}
+<h1>Canais de WhatsApp</h1>
+<form class="row" hx-post="/channels">
+  <input name="name" placeholder="Nome do canal (ex.: Atendimento)" required maxlength="120">
+  <select name="kind"><option value="baileys">WhatsApp por QR code</option>
+    <option value="external">Externo (API/webhook do seu sistema)</option></select>
+  <button>Adicionar canal</button>
+</form>
+<div class="card">
+  {% for c in channels %}
+  <a class="item" href="/channels/{{ c.id }}">
+    <span><strong>{{ c.name }}</strong>{% if c.kind == 'external' %} <small class="muted">· externo</small>{% endif %}{% if c.phone %} · {{ c.phone }}{% endif %}</span>
+    <span class="badge {{ c.status }}">{{ STATUS_LABEL.get(c.status, c.status) }}</span>
+  </a>
+  {% else %}<p class="muted">Nenhum canal ainda. Adicione um e leia o QR code com o WhatsApp.</p>{% endfor %}
+</div>
+{% endblock %}

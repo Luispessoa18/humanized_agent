@@ -1,0 +1,44 @@
+<div class="simcols">
+  <div class="simmsgs">
+    {% if conv.mode == 'human' %}
+    <div class="notice card"><strong>Transferido para uma pessoa.</strong> {{ conv.handoff_reason or '' }}<br>
+      <span class="muted">A IA não responde mais nesta conversa, como na vida real.</span>
+      <button hx-post="/simulator/{{ conv.id }}/mode" hx-target="#simbody" hx-swap="innerHTML">Voltar para a IA</button></div>
+    {% endif %}
+    <div class="msgs">
+      {% for m in messages %}
+      <div class="msg {{ 'out' if m.direction == 'in' else 'in' }}">
+        <p>{{ m.text }}</p>
+        <small>{{ 'cliente (você)' if m.direction == 'in' else 'agente' }} · {{ m.created_at|localtime('%H:%M') }}</small>
+      </div>
+      {% else %}<p class="muted pad">Diga algo para começar. O primeiro contato dispara fluxos de “primeira mensagem”.</p>{% endfor %}
+    </div>
+  </div>
+
+  <div class="siminfo">
+    <div class="card"><h2>Quem é</h2>
+      <p><strong>{{ conv.contact.display }}</strong>
+        {% if (conv.contact.attributes or {}).get('_sim') %}<span class="badge">desconhecido · não salvo</span>{% else %}<span class="badge connected">cadastrado</span>{% endif %}</p>
+      <small class="muted">{{ conv.contact.phone or 'sem telefone' }}{% if conv.contact.external_id %} · id {{ conv.contact.external_id }}{% endif %}</small>
+      {% if conv.contact.tags %}<p>{% for t in conv.contact.tags %}<span class="badge">{{ t }}</span> {% endfor %}</p>{% endif %}
+      {% if attrs %}<ul class="plain">{% for k, v in attrs.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul>{% endif %}
+    </div>
+    <div class="card"><h2>Estado</h2>
+      <ul class="plain">
+        <li>Modo: {{ 'IA atendendo' if conv.mode == 'bot' else 'atendimento humano' }}</li>
+        <li>Fluxo: {% if conv.flow_state and conv.flow_state.get('mode') == 'ai' %}terminou, a IA conduz{% elif conv.flow_state %}no bloco <code>{{ conv.flow_state.get('node') }}</code>{% else %}nenhum em andamento{% endif %}</li>
+        <li>Ferramentas: {{ 'reais' if (conv.meta or {}).get('real_tools') else 'simuladas' }} · Horário: {{ 'ignorado' if (conv.meta or {}).get('ignore_hours') else 'respeitado' }}</li>
+        <li>{{ turns }} turno(s) · custo estimado US$ {{ '%.4f'|format(cost) }}</li>
+      </ul>
+      {% if pending %}<p><a href="/approvals">{{ pending|selectattr('status', 'equalto', 'pending')|list|length }} ação(ões) aguardando aprovação</a></p>{% endif %}
+    </div>
+    <div class="card"><h2>Por dentro: última decisão</h2>
+      {% if run %}
+      <p><span class="badge {{ {'ok':'connected','handoff':'qr','error':'logged_out'}.get(run.status,'') }}">{{ {'ok':'respondeu','handoff':'transferiu','error':'erro','skipped':'fora do horário','discarded':'descartado','flow':'fluxo'}.get(run.status, run.status) }}</span>
+        <small class="muted">{{ run.input_tokens }} → {{ run.output_tokens }} tokens</small></p>
+      <div class="graphwrap">{{ trace_graph(run.input_preview, run.trace, run.status, run.reply_preview, run.error) }}</div>
+      {% set r = run %}{% include "_trace_list.html" %}
+      {% else %}<p class="muted">Ainda não houve turno.</p>{% endif %}
+    </div>
+  </div>
+</div>

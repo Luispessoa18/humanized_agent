@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Agentes · WA-agent{% endblock %}
+{% block content %}
+<h1>Agentes de IA</h1>
+<form class="row" hx-post="/agents">
+  <input name="name" placeholder="Nome do agente (ex.: Ana — atendimento)" required maxlength="120">
+  <button>Criar agente</button>
+</form>
+<div class="card">
+  {% for a in agents %}
+  <div class="item">
+    <span><a href="/agents/{{ a.id }}"><strong>{{ a.name }}</strong></a>
+      <small class="muted">· {{ a.provider }} / {{ a.model }}
+      {% if a.schedule and a.schedule.enabled %}· com horário{% endif %}</small></span>
+    <span class="row">
+      <a href="/agents/{{ a.id }}/decisions">Decisões</a>
+      {% include "_agent_toggle.html" %}
+    </span>
+  </div>
+  {% else %}<p class="muted">Nenhum agente. Crie um, escreva o prompt e vincule a um canal. Ele nasce desativado.</p>{% endfor %}
+</div>
+<div class="card">
+  <h2>Agente de exemplo: gateway de pagamentos (Pagnow)</h2>
+  <p class="muted">Cria o agente <strong>Pagnow — Suporte</strong> com ~50 itens de conhecimento aprovados sobre cartão, PIX, boleto, erros de API, webhooks,
+    chargeback e conciliação, e um fluxo de triagem. É conhecimento <strong>geral de mercado</strong>: as taxas e prazos reais da Pagnow não estão lá
+    (o agente não inventa e transfere). Pode rodar de novo sem duplicar nem apagar o que você editou.</p>
+  <form class="row" hx-post="/agents/seed/pagnow" hx-target="#seednote" hx-swap="innerHTML">
+    <select name="provider"><option value="anthropic">Claude</option><option value="openrouter">OpenRouter</option>
+      <option value="9router">9router</option><option value="local">Modelo local</option></select>
+    <input name="model" placeholder="Modelo (opcional; ex.: openai/gpt-4o-mini)">
+    <button>Criar agente de exemplo</button><span id="seednote"></span>
+  </form>
+</div>
+{% endblock %}

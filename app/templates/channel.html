@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}{{ ch.name }} · WA-agent{% endblock %}
+{% block content %}
+<p><a href="/channels">← Canais</a></p>
+<h1>{{ ch.name }}</h1>
+{% if ch.kind == 'external' %}
+<div class="card"><p><span class="badge connected">Canal externo</span></p>
+  <p class="muted">O seu sistema envia as mensagens recebidas em <code>POST /v1/inbound</code> com
+  <code>channel_id = {{ ch.id }}</code> e recebe as respostas da IA no webhook <code>message.send</code>.</p></div>
+{% else %}
+<div id="state" hx-get="/channels/{{ ch.id }}/state" hx-trigger="load" hx-swap="outerHTML">Carregando…</div>
+{% endif %}
+{% endblock %}

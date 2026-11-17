@@ -1,0 +1,13 @@
+<details class="run">
+  <summary><strong>{{ e.title }}</strong>
+    <small class="muted">· {{ {'manual':'escrito no painel','api':'enviado por API','import':'importado'}.get(e.source, e.source) }}
+      {% if e.uses %}· usado {{ e.uses }}x{% endif %}{% if e.approved_by %}· aprovado por {{ e.approved_by }}{% endif %}</small></summary>
+  <form hx-post="/knowledge/{{ e.id }}">
+    <label>Assunto <input name="title" value="{{ e.title }}" required maxlength="200"></label>
+    <label>Resposta <textarea name="answer" rows="4" required maxlength="4000">{{ e.answer }}</textarea></label>
+    <label>Palavras <input name="keywords" value="{{ e.keywords }}" maxlength="300"></label>
+    <div class="row"><button>Salvar</button>
+      {% if e.status == 'draft' %}<button type="button" hx-post="/knowledge/{{ e.id }}/approve">Aprovar</button>{% endif %}
+      <button type="button" class="danger" hx-post="/knowledge/{{ e.id }}/archive">Arquivar</button></div>
+  </form>
+</details>
