@@ -123,3 +123,38 @@ def test_profile_name_is_not_used_when_agent_disables_it():
     assert contact_name_for(agent_off, pushname) is None
     assert contact_name_for(agent_off, synced) == "Maria Souza"
     assert contact_name_for(agent_on, pushname) == "Juninho 😎"
+
+
+
+def test_ai_turn_releases_the_database_while_the_host_tool_runs(tmp_path, sidecar):
+    """A ferramenta do hospedeiro chama esta API de volta durante o turno da IA (ex.: ler o canal):
+    com o banco em arquivo, outra conexão precisa conseguir escrever nesse momento."""
+    import sqlite3
+
+    import httpx
+    from test_agent import inbound, keyhdr, later, register_tool, say, setup, use
+
+    db_file = tmp_path / "wa.db"
+    settings = Settings(database_url=f"sqlite:///{db_file}", admin_password="s3nha", sidecar_secret=SECRET,
+                        secret_key="k" * 40, worker_enabled=False, media_dir=str(tmp_path / "media"))
+    with TestClient(create_app(settings, sidecar)) as c:  # type: ignore[arg-type]
+        writes: list[str] = []
+
+        def host(req: httpx.Request) -> httpx.Response:
+            con = sqlite3.connect(db_file, timeout=0.5)
+            try:
+                con.execute("UPDATE workspaces SET name = name")
+                con.commit()
+                writes.append("ok")
+            except sqlite3.OperationalError as e:
+                writes.append(str(e))
+            finally:
+                con.close()
+            return httpx.Response(200, json={"status": "ok", "data": {"status": "enviado"}})
+
+        _, key = keyhdr(c)
+        register_tool(c, key)
+        env = setup(c, sidecar, handler=host, script=[use("find_order", {"order": "123"}), say("Pronto!")])
+        inbound(c, env, "cadê meu pedido 123?")
+        env.engine.process_due(later())
+        assert writes == ["ok"]

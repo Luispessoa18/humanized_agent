@@ -284,8 +284,13 @@ class Engine:
                 tool = by_name.get(name)
                 if not tool:
                     return {"status": "denied", "message": "Ferramenta não permitida."}
+                # A ferramenta do hospedeiro pode chamar esta API de volta (ex.: ler o canal): o
+                # SQLite não pode ficar travado enquanto ela roda.
+                db.commit()
                 return self.execute_tool(db, conv, tool, args)
 
+            # A IA leva segundos: libera o banco (WAL) para mensagens novas e para a API nesse tempo.
+            db.commit()
             try:
                 self.attach_provider_key(db, agent)
                 provider = self.provider_factory(agent, self.settings)

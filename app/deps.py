@@ -42,7 +42,11 @@ def api_key_auth(
     ws = db.get(Workspace, key.workspace_id)
     if ws is not None and not ws.active:
         raise HTTPException(403, "Conta suspensa. Fale com o suporte do Hidrachat.")
-    key.last_used_at = utcnow()
+    # Grava o "último uso" no máximo uma vez por minuto: cada escrita disputa o lock do SQLite.
+    last = key.last_used_at
+    now = utcnow()
+    if last is None or (now - (last if last.tzinfo else last.replace(tzinfo=now.tzinfo))).total_seconds() > 60:
+        key.last_used_at = now
     return key
 
 
