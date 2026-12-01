@@ -91,3 +91,9 @@ ferramentas permitidas) · `tools` · `tool_calls` · `pending_actions` · `know
 - **Fila persistente:** `conversations.bot_due_at` no banco substitui timers em memória (risco do ADR 007 do gateway-ops).
 - **Ainda não feito:** agente reserva (fallback) quando o provedor cai (hoje a conversa vai para um humano);
   retomar conversas fora do horário quando o atendimento reabre; limite de custo por agente.
+
+## 10. Atualização (Fase D) — adaptador no gateway-ops (2026-11-17)
+- O gateway-ops ganhou `AI_MODE=wa-agent` (ADR 008 de lá): publica contatos (`external_id` = id do contato),
+  as ferramentas do catálogo como `kind: host` e o webhook de `conversation.handoff`/`pending_action.created`.
+- Para isso, `PUT /v1/tools/{name}` e `POST /v1/webhooks` aceitam um `secret` **definido pelo hospedeiro**
+  (≥ 32, só escrita): um segredo só, guardado no `.env` dele, em vez de um por ferramenta.

@@ -36,6 +36,12 @@ class FakeSidecar:
     def presence(self, sid, to, read_id=None, composing=True):
         self.presence_calls.append((sid, to, read_id, composing))
 
+    def send_media(self, sid, to, media):
+        if self.fail_send:
+            raise SidecarError("boom")
+        self.sent.append((sid, to, f"[media:{media.get('mime')}]"))
+        return f"OUT{len(self.sent)}"
+
     def send(self, sid, to, text):
         if self.fail_send:
             raise SidecarError("boom")
@@ -49,9 +55,10 @@ def sidecar():
 
 
 @pytest.fixture
-def client(sidecar):
+def client(sidecar, tmp_path):
     settings = Settings(
-        database_url="sqlite://", admin_password="s3nha", sidecar_secret=SECRET, secret_key="k" * 40, worker_enabled=False
+        database_url="sqlite://", admin_password="s3nha", sidecar_secret=SECRET, secret_key="k" * 40, worker_enabled=False,
+        media_dir=str(tmp_path / "media"),
     )
     with TestClient(create_app(settings, sidecar)) as c:  # type: ignore[arg-type]
         yield c

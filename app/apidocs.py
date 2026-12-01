@@ -27,9 +27,10 @@ TAGS = [
     {"name": "Agentes", "description": "A IA: prompt, personalidade, horário, provedor, ferramentas, fluxo, leitura do CRM e a trilha de decisões."},
     {"name": "Conhecimento", "description": "O que cada agente sabe sobre o produto. Só o que está **aprovado** chega à IA."},
     {"name": "Fluxos", "description": "Roteiros em blocos que rodam antes da IA."},
+    {"name": "Simulador", "description": "Conversas de teste por API, com memória entre as mensagens, sem WhatsApp."},
     {"name": "Ferramentas", "description": "Ações que a IA pode pedir ao seu sistema (`host`) ou direto ao CRM (`http`)."},
     {"name": "Conexões", "description": "Sistemas externos (CRM, ERP) e a chave deles, guardada cifrada."},
-    {"name": "Chaves de IA", "description": "Chave do provedor de IA (Claude, OpenRouter, 9router, local), guardada uma vez por provedor."},
+    {"name": "Chaves de IA", "description": "Chave do provedor de IA (Claude, ChatGPT, Gemini, OpenRouter, 9router, personalizado compatível com OpenAI, local), guardada uma vez por provedor."},
     {"name": "Aprovações", "description": "Ações sensíveis pedidas pela IA que esperam uma pessoa decidir."},
     {"name": "Webhooks", "description": "Cadastro dos endereços que recebem eventos. O formato dos eventos está na seção **Webhooks** ao final."},
 ]
@@ -70,10 +71,24 @@ class ContactOut(BaseModel):
     attributes: dict[str, str | int | float | bool] = {}
 
 
+class MediaMeta(BaseModel):
+    id: str = Field(description="Id do arquivo (igual ao id da mensagem): baixe em `GET /v1/media/{id}`")
+    kind: Literal["image", "audio", "video", "document"]
+    mime: str
+    filename: str | None
+    size: int = Field(description="Bytes")
+    sha256: str
+
+
+class MediaOut(MediaMeta):
+    base64: str = Field(description="Conteúdo do arquivo em base64 (até 16 MB)")
+
+
 class MessageOut(BaseModel):
     id: str
     direction: Literal["in", "out"] = Field(description="`in` = do cliente · `out` = para o cliente")
-    text: str
+    text: str = Field(description="Texto. Com arquivo: a legenda ou um aviso como `[A pessoa enviou uma imagem…]`")
+    media: MediaMeta | None = Field(default=None, description="Arquivo da mensagem (comprovante, áudio, PDF)")
     status: Literal["received", "pending", "sent", "delivered", "read", "failed"]
     sender: str | None = Field(description="Quem enviou: `painel`, `api:<prefixo da chave>` ou `agent:<id>`")
     created_at: str
@@ -115,13 +130,14 @@ class AgentOut(BaseModel):
     id: str
     name: str
     enabled: bool
-    provider: Literal["anthropic", "openrouter", "9router", "local", "fake"]
+    provider: Literal["anthropic", "openai", "gemini", "openrouter", "9router", "custom", "local", "fake"]
     model: str
     credential_ref: str | None
     base_url: str | None
     system_prompt: str
     personality: str
     handoff_message: str
+    use_profile_name: bool = Field(description="`false`: a IA não chama o cliente pelo nome do perfil do WhatsApp (pode ser apelido); usa só o nome do contato vindo do seu sistema (`external_id`)")
     temperature: float
     max_tokens: int
     allowed_tools: list[str] = Field(description="`[]` nenhuma · `[\"*\"]` todas · ou nomes de ferramentas")
@@ -218,7 +234,7 @@ class ConnectionTestOut(BaseModel):
 
 
 class ProviderKeyOut(BaseModel):
-    provider: Literal["anthropic", "openrouter", "9router", "local"]
+    provider: Literal["anthropic", "openai", "gemini", "openrouter", "9router", "custom", "local"]
     has_key: bool
     credential_hint: str | None
     base_url: str | None
@@ -235,7 +251,7 @@ class WebhookCreated(BaseModel):
     id: str
     url: str
     events: list[str]
-    secret: str = Field(description="Valida a assinatura `X-WA-Signature`. **Só aparece agora**: guarde.")
+    secret: str | None = Field(default=None, description="Valida a assinatura `X-WA-Signature`. **Só aparece agora**: guarde. Não vem se você mandou o seu `secret`.")
 
 
 class PendingOut(BaseModel):
@@ -271,6 +287,7 @@ class MessageReceivedData(BaseModel):
     message_id: str
     mode: Literal["bot", "human"]
     text: str
+    media: MediaMeta | None = Field(default=None, description="Arquivo recebido: baixe em `GET /v1/media/{id}`")
     contact: ContactRef
 
 
@@ -279,6 +296,7 @@ class MessageSendData(BaseModel):
     channel_id: str
     message_id: str
     text: str = Field(description="O que **você** deve enviar ao cliente (canal `external`)")
+    media: MediaMeta | None = Field(default=None, description="Arquivo a enviar (baixe em `GET /v1/media/{id}`)")
     sender: str
     contact: ContactRef
 
@@ -356,12 +374,47 @@ class ToolCallBody(BaseModel):
     conversation_id: str
     channel_id: str
     actor: ToolActor
+    simulation: bool | None = Field(default=None, description="`true` em testes do simulador com ferramentas reais: **não execute escritas**")
+
+
+class SimContact(BaseModel):
+    external_id: str | None
+    name: str | None
+    phone: str | None
+
+
+class SimOut(BaseModel):
+    conversation_id: str
+    agent_id: str
+    real_tools: bool
+    contact: SimContact
+
+
+class SimToolCall(BaseModel):
+    tool: str
+    status: str
+
+
+class SimTurnOut(BaseModel):
+    conversation_id: str
+    mode: str = Field(description="`bot` ou `human` (depois de transferir, o agente não responde mais nesta simulação)")
+    handoff_reason: str | None
+    replies: list[str] = Field(description="Mensagens que o agente enviou neste turno (balões), em ordem")
+    tool_calls: list[SimToolCall]
+    status: str | None = Field(description="Resultado do turno (`ok`, `flow`, `handoff`, `error`…) ou null se a IA não rodou")
+
+
+class ToolDeliver(BaseModel):
+    text: str = Field(max_length=1000, description="Enviado ao cliente como está (ex.: \"Envie seus documentos por este link: https://…\")")
+    redacted: str | None = Field(default=None, max_length=300, description="O que fica no histórico e na IA no lugar do texto")
 
 
 class ToolCallResponse(BaseModel):
     status: str = Field(description="`ok` (padrão) ou outro texto de estado; o modelo lê isto")
     data: Any | None = Field(default=None, description="O que a IA pode usar. Devolva só o necessário.")
     message: str | None = None
+    deliver: ToolDeliver | None = Field(default=None, description="Opcional: texto que o WA-agent envia ao cliente direto no chat, "
+                                        "sem passar pelo modelo (ex.: link com token). O histórico e a IA veem só `redacted`.")
 
 
 # ── Exemplos (todos fictícios) ───────────────────────────────────────────────
@@ -374,7 +427,8 @@ MSG = {"id": "fb8a6d5d-1633-44bb-9776-41157386230a", "direction": "out", "text":
 AGENT = {"id": "42236fe1-9e3d-41aa-aa0f-5d6076a12b16", "name": "Ana", "enabled": True, "provider": "openrouter",
          "model": "openai/gpt-4o-mini", "credential_ref": None, "base_url": None,
          "system_prompt": "Você é a Ana, atendente da Loja X. Responda curto e simpático.", "personality": "calorosa e objetiva",
-         "handoff_message": "Claro! Vou chamar alguém da nossa equipe pra continuar com você por aqui.", "temperature": 0.3,
+         "handoff_message": "Claro! Vou chamar alguém da nossa equipe pra continuar com você por aqui.", "use_profile_name": True,
+         "temperature": 0.3,
          "max_tokens": 1024, "allowed_tools": ["*"],
          "humanization": {"wait_seconds": 4, "typing": True, "chars_per_second": 4, "typing_jitter": 0.3, "min_typing_seconds": 1.5,
                           "max_typing_seconds": 25, "max_balloons": 3,
@@ -413,10 +467,10 @@ _CONTACT_REF = {"id": CT["id"], "external_id": "lead-42", "name": "Maria Souza",
 # ── Catálogo das operações ───────────────────────────────────────────────────
 
 PARAMS = {
-    "agent_id": "Id do agente (UUID)", "channel_id": "Id do canal (UUID)", "conversation_id": "Id da conversa (UUID)",
+    "agent_id": "Id do agente (UUID)", "channel_id": "Id do canal (UUID)", "conversation_id": "Id da conversa (UUID)", "message_id": "Id da mensagem com arquivo (UUID)",
     "entry_id": "Id do item de conhecimento (UUID)", "pa_id": "Id da ação pendente (UUID)", "webhook_id": "Id do webhook (UUID)",
     "name": "Nome (minúsculas, números, `_` e `-`)", "ref": "Id do item no SEU sistema (letras, números e `_ . : / # -`, até 120)",
-    "provider": "`anthropic`, `openrouter`, `9router` ou `local`", "limit": "Máximo de itens (1 a 200)",
+    "provider": "`anthropic`, `openai`, `gemini`, `openrouter`, `9router`, `custom` ou `local`", "limit": "Máximo de itens (1 a 200)",
     "status": "Filtra por estado",
 }
 
@@ -467,10 +521,18 @@ op("POST", "/v1/inbound", "inbound", "Mensagens e conversas", "Entrega ao agente
         "name": "Maria", "external_id": "lead-42"},
    errors={409: "O canal não é do tipo `external`"})
 op("POST", "/v1/messages", "messages_send", "Mensagens e conversas", "Envia uma mensagem ativa",
-   "Envia um texto a um telefone pelo canal. Cria o contato/conversa se não existirem. Só para canal `baileys` conectado.",
+   "Envia um texto ou um **arquivo** (`media`: imagem, PDF, áudio; até 16 MB em base64) a um telefone pelo canal. Com arquivo, "
+   "`text` vira a legenda. `media.ptt: true` manda o áudio como **mensagem de voz** (webm é convertido para ogg/opus). "
+   "Cria o contato/conversa se não existirem. Só para canal `baileys` conectado.",
    ok=SentMessage, ex={**MSG, "conversation_id": PENDING["conversation_id"], "sender": "api:wak_Ab12Cd"}, status=201,
    req={"channel_id": CH["id"], "to": "+5511988887777", "text": "Olá! Seu pedido saiu para entrega."},
-   errors={409: "O canal não está conectado / falha ao enviar"})
+   errors={409: "O canal não está conectado / falha ao enviar", 422: "Sem texto nem arquivo / arquivo inválido"})
+op("GET", "/v1/media/{message_id}", "media_get", "Mensagens e conversas", "Baixa o arquivo de uma mensagem",
+   "Comprovantes, áudios e PDFs que o cliente mandou (ou que foram enviados) ficam guardados no WA-agent. A mensagem e o webhook "
+   "`message.received` trazem `media` com os metadados; aqui vem o conteúdo em base64, com o `sha256` para conferir.",
+   ok=MediaOut, ex={"id": MSG["id"], "kind": "image", "mime": "image/jpeg", "filename": None, "size": 48213,
+                    "sha256": "9f2b5c0e" * 8, "base64": "/9j/4AAQSkZJRgABAQ…"},
+   errors={404: "Mensagem sem arquivo ou de outro workspace"})
 op("GET", "/v1/conversations", "conversations_list", "Mensagens e conversas", "Lista as conversas",
    "Mais recentes primeiro. Não inclui conversas de teste do simulador.",
    ok=list[ConversationOut], ex=[{"id": PENDING["conversation_id"], "channel_id": CH["id"], "contact": CT,
@@ -566,7 +628,7 @@ op("GET", "/v1/tools", "tools_list", "Ferramentas", "Lista as ferramentas", "Tod
         "url": "https://seu-sistema.example/tools/pedido", "kind": "host", "http": None, "requires_confirmation": False, "enabled": True}])
 op("PUT", "/v1/tools/{name}", "tools_put", "Ferramentas", "Registra ou atualiza uma ferramenta",
    "**`kind: \"host\"`** (padrão): quando a IA pede, o WA-agent faz `POST` na sua `url`, assinado (veja *Webhooks → tool_call*). "
-   "O `secret` aparece **só na criação**.\n\n"
+   "O `secret` aparece **só na criação**. Ou mande o seu (`secret`, ≥ 32 caracteres, só escrita): ele substitui o atual e não é devolvido.\n\n"
    "**`kind: \"http\"`**: chamada direta ao seu CRM, **sem código**, por uma **Conexão**: `{\"connection\", \"method\", \"path\", \"query\", \"body\", "
    "\"response_fields\"}`. No caminho/corpo use `{args.campo}` (declarado no `input_schema`), `{contact.external_id}`, "
    "`{contact.phone}`, `{contact.phone_digits}`, `{contact.name}`, `{contact.id}`, `{conversation.id}`. Um valor único como `\"{args.score}\"` "
@@ -604,6 +666,23 @@ op("POST", "/v1/connections/{name}/test", "connections_test", "Conexões", "Test
    "Faz um `GET` no `path` e devolve **só** o código HTTP (nunca o corpo da resposta). `401/403` indicam chave errada.",
    ok=ConnectionTestOut, ex={"ok": True, "status_code": 200, "message": ""}, req={"path": "/me"})
 
+# Simulador
+op("POST", "/v1/agents/{agent_id}/simulations", "simulations_start", "Simulador", "Abre uma conversa de teste",
+   "Conversa no canal de **simulação**: mesmo motor das conversas reais, sem WhatsApp, sem webhooks e sem esperas. Use um contato "
+   "já sincronizado (`external_id` ou `phone`) ou nenhum (número desconhecido). Com `real_tools`, as ferramentas `host` são chamadas "
+   "de verdade com `simulation: true` no envelope (o seu sistema não deve executar escritas); sem, são simuladas. "
+   "Abrir de novo para o mesmo contato apaga a simulação anterior.",
+   ok=SimOut, ex={"conversation_id": PENDING["conversation_id"], "agent_id": AGENT["id"], "real_tools": True,
+                  "contact": {"external_id": "lead-42", "name": "Maria Souza", "phone": "+5511988887777"}}, status=201,
+   req={"external_id": "lead-42", "real_tools": True}, errors={404: "Agente ou contato não encontrado"})
+op("POST", "/v1/simulations/{conversation_id}/messages", "simulations_message", "Simulador", "Manda uma mensagem na simulação",
+   "Responde na hora com o que o agente mandou neste turno. O agente **lembra** das mensagens anteriores da simulação, como numa conversa real.",
+   ok=SimTurnOut, ex={"conversation_id": PENDING["conversation_id"], "mode": "bot", "handoff_reason": None,
+                      "replies": ["Entendi, Maria.", "Qual é o ID da transação?"], "tool_calls": [], "status": "ok"},
+   req={"text": "meu pix não caiu"}, errors={404: "Simulação não encontrada"})
+op("DELETE", "/v1/simulations/{conversation_id}", "simulations_delete", "Simulador", "Apaga a simulação",
+   "Apaga a conversa de teste (e o contato de teste, se foi criado por ela).", status=204)
+
 # Chaves de IA
 op("GET", "/v1/provider-keys", "provider_keys_list", "Chaves de IA", "Situação das chaves dos provedores",
    "Os 4 provedores, com `has_key` e os 4 últimos caracteres. A chave nunca é devolvida.", ok=list[ProviderKeyOut],
@@ -612,7 +691,7 @@ op("GET", "/v1/provider-keys", "provider_keys_list", "Chaves de IA", "Situação
        {"provider": "local", "has_key": False, "credential_hint": None, "base_url": None}])
 op("PUT", "/v1/provider-keys/{provider}", "provider_keys_put", "Chaves de IA", "Guarda a chave de um provedor",
    "Cole a chave **uma vez**: todos os agentes daquele provedor passam a usá-la. Fica cifrada e só de escrita. `base_url` é o endereço "
-   "(obrigatório para `9router`; o OpenRouter já tem padrão). Enviar só `base_url` mantém a chave. "
+   "(obrigatório para `9router` e `custom`; OpenAI, Gemini e OpenRouter já têm padrão). Enviar só `base_url` mantém a chave. "
    "Ordem de uso: `credential_ref` do agente (variável de ambiente) > chave guardada > variável padrão (`OPENROUTER_API_KEY`…).",
    ok=ProviderKeyOut, ex=PKEY, req={"credential": "sk-xxxxxxxxxxxxxxxxxxxxxxxxx", "base_url": "http://router.example.com:20128/v1"},
    errors={422: "Chave curta/com espaços ou endereço não permitido"})
@@ -623,7 +702,7 @@ op("DELETE", "/v1/provider-keys/{provider}", "provider_keys_delete", "Chaves de 
 op("GET", "/v1/webhooks", "webhooks_list", "Webhooks", "Lista os endereços de webhook", "Lista os endereços cadastrados para receber eventos, com os eventos assinados e se estão ativos. O `secret` nunca é devolvido: ele só aparece na criação.", ok=list[WebhookOut], ex=[HOOK])
 op("POST", "/v1/webhooks", "webhooks_create", "Webhooks", "Cadastra um endereço de webhook",
    "`events`: `*` (todos) ou uma lista de: " + ", ".join(f"`{e}`" for e in webhooks.EVENTS) + ". O `secret` aparece **só agora**: "
-   "use-o para validar `X-WA-Signature`. Formato dos eventos: seção **Webhooks** ao final.", ok=WebhookCreated,
+   "use-o para validar `X-WA-Signature`. Ou mande o seu (`secret`, ≥ 32 caracteres): aí ele não é devolvido. Formato dos eventos: seção **Webhooks** ao final.", ok=WebhookCreated,
    ex={**{k: HOOK[k] for k in ("id", "url", "events")}, "secret": "whsec_Xk2xxxxxxxxxxxxxxxxxxxx"}, status=201,
    req={"url": "https://seu-sistema.example/hooks/wa", "events": ["message.send", "conversation.handoff"]},
    errors={422: "Evento inexistente ou URL não permitida"})
@@ -712,7 +791,7 @@ ERROR_TEXT = {401: "Chave de API ausente ou inválida", 404: "Não encontrado (o
 
 
 def build_openapi(app: FastAPI) -> dict:
-    spec = get_openapi(title="WA-agent API", version=VERSION, openapi_version="3.1.0", routes=app.routes, tags=TAGS,
+    spec = get_openapi(title="Hidrachat API", version=VERSION, openapi_version="3.1.0", routes=app.routes, tags=TAGS,
                        summary="API do agente de IA para WhatsApp: configure, integre ao CRM e opere.", description=DESCRIPTION)
     comps = spec.setdefault("components", {}).setdefault("schemas", {})
     comps["ErrorOut"] = _schema(ErrorOut, comps) | {"title": "Error"}
@@ -770,7 +849,9 @@ def build_openapi(app: FastAPI) -> dict:
         "description": "Quando a IA pede uma ferramenta `kind: \"host\"`, o WA-agent chama a `url` cadastrada, assinado com o **`secret` da ferramenta**. "
                        "`arguments` já foram validados pelo `input_schema`. **`actor` é quem o WA-agent identificou; o modelo não o controla**: aplique "
                        "o seu controle de acesso a partir dele. Responda `{\"status\":\"ok\",\"data\":{…}}` com **só o necessário**: o modelo lê tudo. "
-                       "Erros (HTTP ≥ 400 ou corpo inválido) viram uma mensagem genérica para o modelo (o corpo do erro não é repassado).",
+                       "Erros (HTTP ≥ 400 ou corpo inválido) viram uma mensagem genérica para o modelo (o corpo do erro não é repassado). "
+                       "Para entregar algo que o modelo **não** pode ver (ex.: link com token), devolva `deliver: {text, redacted}`: o WA-agent "
+                       "envia `text` ao cliente no chat e guarda/mostra à IA só `redacted`.",
         "parameters": SIG_HEADERS[:1],
         "requestBody": {"required": True, "content": _json_content(_schema(ToolCallBody, comps), TOOL_CALL_EXAMPLE)},
         "responses": {"200": {"description": "Resultado da ferramenta", "content": _json_content(

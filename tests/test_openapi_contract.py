@@ -81,7 +81,15 @@ def test_every_documented_response_matches_what_the_api_really_returns(client, s
         db.get(Channel, bai["id"]).status = "connected"
         db.commit()
     check(call("POST", "/v1/messages", json={"channel_id": bai["id"], "to": "+5511977776666", "text": "Olá!"}), "POST", "/v1/messages")
+    sent = check(call("POST", "/v1/messages", json={"channel_id": bai["id"], "to": "+5511977776666", "text": "Segue",
+                                                    "media": {"base64": "iVBORw0KGgo=", "mime": "image/png"}}),
+                 "POST", "/v1/messages")
+    check(call("GET", f"/v1/media/{sent['id']}"), "GET", "/v1/media/{message_id}")
     runs = check(call("GET", f"/v1/agents/{ag['id']}/runs"), "GET", "/v1/agents/{agent_id}/runs")
+    sim = check(call("POST", f"/v1/agents/{ag['id']}/simulations", json={"name": "Teste"}), "POST", "/v1/agents/{agent_id}/simulations")
+    check(call("POST", f"/v1/simulations/{sim['conversation_id']}/messages", json={"text": "oi"}),
+          "POST", "/v1/simulations/{conversation_id}/messages")
+    check(call("DELETE", f"/v1/simulations/{sim['conversation_id']}"), "DELETE", "/v1/simulations/{conversation_id}")
     assert runs and runs[0]["trace"]
 
     # conhecimento

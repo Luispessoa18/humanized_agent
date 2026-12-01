@@ -33,11 +33,16 @@ class ToolIn(BaseModel):
     #: None = padrão: pede aprovação em chamadas http que escrevem (POST/PUT/PATCH/DELETE).
     requires_confirmation: bool | None = None
     enabled: bool = True
+    #: kind=host: segredo da assinatura definido pelo hospedeiro (só escrita; troca o atual). Sem ele,
+    #: o WA-agent gera um e devolve só na criação.
+    secret: str | None = Field(default=None, min_length=32, max_length=200)
 
 
 class WebhookIn(BaseModel):
     url: str = Field(max_length=500)
     events: list[str] = Field(default_factory=lambda: ["*"])
+    #: Segredo da assinatura definido pelo hospedeiro (só escrita). Sem ele, o WA-agent gera um.
+    secret: str | None = Field(default=None, min_length=32, max_length=200)
 
 
 class ModeIn(BaseModel):
@@ -132,6 +137,8 @@ def put_tool(name: str, body: ToolIn, request: Request, key: ApiKey = Depends(ap
     if created:
         t = Tool(workspace_id=key.workspace_id, name=name, secret=new_secret("tsec"))
         db.add(t)
+    if body.secret and body.kind == "host":
+        t.secret = body.secret
     t.description, t.input_schema, t.url = body.description, body.input_schema, url
     t.kind, t.http_spec = body.kind, spec
     confirm = body.requires_confirmation
@@ -139,7 +146,8 @@ def put_tool(name: str, body: ToolIn, request: Request, key: ApiKey = Depends(ap
         confirm = body.kind == "http" and spec["method"] != "GET"
     t.requires_confirmation, t.enabled = confirm, body.enabled
     db.flush()
-    return {**_tool(t), **({"secret": t.secret} if created and body.kind == "host" else {})}
+    show = created and body.kind == "host" and not body.secret
+    return {**_tool(t), **({"secret": t.secret} if show else {})}
 
 
 @router.delete("/tools/{name}", status_code=204)
@@ -166,10 +174,11 @@ def create_webhook(body: WebhookIn, request: Request, key: ApiKey = Depends(api_
         check_url(body.url, allow_private=request.app.state.settings.allow_private_urls)
     except UrlNotAllowed as e:
         raise HTTPException(422, str(e)) from e
-    w = WebhookEndpoint(workspace_id=key.workspace_id, url=body.url, events=body.events, secret=new_secret("whsec"))
+    w = WebhookEndpoint(workspace_id=key.workspace_id, url=body.url, events=body.events,
+                        secret=body.secret or new_secret("whsec"))
     db.add(w)
     db.flush()
-    return {"id": w.id, "url": w.url, "events": w.events, "secret": w.secret}
+    return {"id": w.id, "url": w.url, "events": w.events, **({} if body.secret else {"secret": w.secret})}
 
 
 @router.delete("/webhooks/{webhook_id}", status_code=204)
@@ -228,13 +237,15 @@ CRED_REF = re.compile(r"^env:[A-Z][A-Z0-9_]{1,63}$")
 class AgentIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     enabled: bool = True
-    provider: Literal["anthropic", "openrouter", "9router", "local", "fake"] = "anthropic"
+    provider: Literal["anthropic", "openai", "gemini", "openrouter", "9router", "custom", "local", "fake"] = "anthropic"
     model: str = Field(default="claude-sonnet-5-5", max_length=80)
     credential_ref: str | None = None
     base_url: str | None = Field(default=None, max_length=200)
     system_prompt: str = Field(default="", max_length=8000)
     personality: str = Field(default="", max_length=2000)
     handoff_message: str | None = Field(default=None, max_length=500)
+    #: false: a IA não usa o nome do perfil do WhatsApp (pode ser apelido) — só o do seu cadastro.
+    use_profile_name: bool = True
     temperature: float = Field(default=0.3, ge=0, le=1)
     max_tokens: int = Field(default=1024, ge=64, le=4096)
     allowed_tools: list[str] = Field(default_factory=list)
@@ -248,10 +259,11 @@ class AgentIn(BaseModel):
 class AgentPatch(AgentIn):
     name: str | None = Field(default=None, min_length=1, max_length=120)  # type: ignore[assignment]
     enabled: bool | None = None  # type: ignore[assignment]
-    provider: Literal["anthropic", "openrouter", "9router", "local", "fake"] | None = None  # type: ignore[assignment]
+    provider: Literal["anthropic", "openai", "gemini", "openrouter", "9router", "custom", "local", "fake"] | None = None  # type: ignore[assignment]
     model: str | None = Field(default=None, max_length=80)  # type: ignore[assignment]
     system_prompt: str | None = Field(default=None, max_length=8000)  # type: ignore[assignment]
     personality: str | None = Field(default=None, max_length=2000)  # type: ignore[assignment]
+    use_profile_name: bool | None = None  # type: ignore[assignment]
     temperature: float | None = Field(default=None, ge=0, le=1)  # type: ignore[assignment]
     max_tokens: int | None = Field(default=None, ge=64, le=4096)  # type: ignore[assignment]
     allowed_tools: list[str] | None = None  # type: ignore[assignment]
@@ -270,24 +282,27 @@ class InboundIn(BaseModel):
 def agent_view(a: Agent) -> dict:
     return {"id": a.id, "name": a.name, "enabled": a.enabled, "provider": a.provider, "model": a.model,
             "credential_ref": a.credential_ref, "base_url": a.base_url, "system_prompt": a.system_prompt,
-            "personality": a.personality, "handoff_message": a.handoff_message, "temperature": a.temperature,
+            "personality": a.personality, "handoff_message": a.handoff_message,
+            "use_profile_name": a.use_profile_name is not False, "temperature": a.temperature,
             "max_tokens": a.max_tokens, "allowed_tools": a.allowed_tools, "humanization": a.humanization,
             "schedule": a.schedule, "flow_id": a.flow_id, "crm_context": a.crm_context}
 
 
 def check_provider(db: Session, workspace_id: str, data: dict, current: Agent | None = None) -> None:
-    """9router não tem endereço padrão: precisa estar no agente ou guardado junto da chave do provedor."""
+    """9router e personalizado não têm endereço padrão: precisa estar no agente ou junto da chave do provedor."""
     from .models import ProviderKey
 
     provider = data.get("provider") or (current.provider if current else None)
-    if provider != "9router":
+    from .ai.providers import NEEDS_URL
+
+    if provider not in NEEDS_URL:
         return
     base = data.get("base_url") if "base_url" in data else (current.base_url if current else None)
     if base:
         return
-    row = db.scalar(select(ProviderKey).where(ProviderKey.workspace_id == workspace_id, ProviderKey.provider == "9router"))
+    row = db.scalar(select(ProviderKey).where(ProviderKey.workspace_id == workspace_id, ProviderKey.provider == provider))
     if not (row and row.base_url):
-        raise HTTPException(422, "9router precisa do endereço: informe em Chaves de IA (ex.: http://host:20128/v1)")
+        raise HTTPException(422, f"{provider} precisa do endereço: informe em Chaves de IA (ex.: https://api.exemplo.com/v1)")
 
 
 def check_flow(db: Session, workspace_id: str, flow_id: str | None) -> None:

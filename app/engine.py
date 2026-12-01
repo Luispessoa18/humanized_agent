@@ -31,7 +31,7 @@ from .ai.schedule import DEFAULT_OUT_OF_HOURS, is_open
 from .config import Settings
 from .hosts import UrlNotAllowed, post_signed
 from .models import (
-    Agent, AgentRun, Connection, Conversation, Flow, Message, PendingAction, ProviderKey, Tool, utcnow,
+    Agent, AgentRun, Connection, Conversation, Flow, Message, PendingAction, ProviderKey, Tool, Workspace, utcnow,
 )
 from .sidecar import SidecarClient
 
@@ -52,6 +52,13 @@ def split_balloons(text: str, max_balloons: int) -> list[str]:
     if len(parts) > n:
         parts = parts[: n - 1] + ["\n\n".join(parts[n - 1 :])]
     return parts
+
+
+def contact_name_for(agent, contact) -> str | None:  # noqa: ANN001
+    """Nome que a IA usa: com `use_profile_name` desligado, só o do cadastro do hospedeiro."""
+    if agent.use_profile_name is False and not contact.external_id:
+        return None
+    return contact.name
 
 
 def _contact_payload(c) -> dict:  # noqa: ANN001
@@ -184,6 +191,9 @@ class Engine:
             db.commit()
             if not agent or not agent.enabled:
                 return
+            ws = db.get(Workspace, conv.workspace_id)
+            if ws is not None and not ws.active:  # cliente suspenso no painel admin: a IA não responde
+                return
             t0 = self.clock()
 
             msgs = list(reversed(db.scalars(
@@ -234,7 +244,8 @@ class Engine:
                     crm_vars = {"crm_" + re.sub(r"[^a-z0-9]+", "_", k.lower()).strip("_"): str(v)[:200] for k, v in crm_fields.items()}
                     crm_vars["tags"] = ",".join(str(t) for t in (conv.contact.tags or []))
                     state = {**state, "vars": {**(state.get("vars") or {}), **crm_vars}}
-                    outcome, new_state = flows.advance(defn, state, None if started else text, conv.contact.name, flow_tool)
+                    outcome, new_state = flows.advance(defn, state, None if started else text,
+                                                     contact_name_for(agent, conv.contact), flow_tool)
                     conv.flow_state = new_state
                     flow_trace = outcome.trace
                     db.commit()
@@ -279,7 +290,8 @@ class Engine:
                 self.attach_provider_key(db, agent)
                 provider = self.provider_factory(agent, self.settings)
                 result = run_turn(provider=provider,
-                                  system=build_system(agent.system_prompt, conv.contact.name, personality=agent.personality,
+                                  system=build_system(agent.system_prompt, contact_name_for(agent, conv.contact),
+                                                      personality=agent.personality,
                                                       extra="\n\n".join(x for x in (flow_extra, crm_extra, knowledge_extra) if x)),
                                   history=history, message=text, tools=defs, execute=execute)
             except Exception as e:  # noqa: BLE001 — qualquer falha vira handoff seguro
@@ -310,6 +322,7 @@ class Engine:
     def _record(self, db: Session, conv: Conversation, agent: Agent, status: str, *, result=None, error=None,  # noqa: ANN001
                 input_text: str | None = None, trace: list | None = None) -> None:
         db.add(AgentRun(workspace_id=conv.workspace_id, conversation_id=conv.id, agent_id=agent.id, status=status,
+                        provider=agent.provider, model=agent.model,
                         input_tokens=getattr(result, "input_tokens", 0), output_tokens=getattr(result, "output_tokens", 0),
                         cost_usd=getattr(result, "cost_usd", 0.0), tool_calls=getattr(result, "tool_calls", []),
                         trace=trace if trace is not None else getattr(result, "trace", []),
@@ -428,7 +441,7 @@ class Engine:
         if is_sim(conv) and not (conv.meta or {}).get("real_tools"):
             return {"status": "ok", "data": {"simulado": True, "aviso": "Ferramenta simulada no teste; nada foi chamado."}}
         if tool.kind != "http":
-            return self.call_host(tool, conv, args)
+            return self.deliver(db, conv, self.call_host(tool, conv, args))
         spec = tool.http_spec or {}
         conn = db.scalar(select(Connection).where(Connection.workspace_id == conv.workspace_id,
                                                   Connection.name == spec.get("connection")))
@@ -492,9 +505,17 @@ class Engine:
         """O ator vai assinado no corpo; o hospedeiro valida a assinatura e aplica o próprio escopo."""
         body = {"tool": tool.name, "arguments": args, "conversation_id": conv.id, "channel_id": conv.channel_id,
                 "actor": {"workspace_id": conv.workspace_id, **_contact_payload(conv.contact)}}
+        if is_sim(conv):
+            body["simulation"] = True  # teste: o hospedeiro não deve executar escritas
         try:
-            r = post_signed(tool.url, tool.secret, body, allow_private=self.settings.allow_private_urls,
-                            client=self.host_client)
+            try:
+                r = post_signed(tool.url, tool.secret, body, allow_private=self.settings.allow_private_urls,
+                                client=self.host_client)
+            except httpx.ConnectError:
+                # Conexão recusada/derrubada antes de enviar (ex.: CDN no meio): o pedido não chegou; tenta de novo.
+                time.sleep(0.5)
+                r = post_signed(tool.url, tool.secret, body, allow_private=self.settings.allow_private_urls,
+                                client=self.host_client)
             data = r.json()
         except UrlNotAllowed:
             return {"status": "error", "message": "Destino da ferramenta não permitido."}
@@ -506,7 +527,28 @@ class Engine:
         for k in ("data", "message"):
             if data.get(k) is not None:
                 out[k] = data[k]
+        deliver = data.get("deliver")
+        if out["status"] == "ok" and isinstance(deliver, dict) and isinstance(deliver.get("text"), str):
+            text = deliver["text"].strip()[:1000]
+            redacted = deliver.get("redacted") if isinstance(deliver.get("redacted"), str) else ""
+            if text:
+                out["_deliver"] = {"text": text, "redacted": (redacted.strip() or "[mensagem do sistema enviada]")[:300]}
         return out
+
+    def deliver(self, db: Session, conv: Conversation, result: dict[str, Any]) -> dict[str, Any]:
+        """Entrega ao cliente o texto que o hospedeiro mandou em `deliver` (ex.: link com token) direto no chat,
+        SEM passar pelo modelo: o histórico guarda só a versão `redacted` e a IA recebe só que foi enviado."""
+        d = result.pop("_deliver", None)
+        if not d:
+            return result
+        try:
+            service.send_text(db, self.sidecar, conv, d["text"], sender="host:deliver", stored_text=d["redacted"])
+        except service.SendError:
+            return {"status": "error", "message": "Não consegui enviar a mensagem ao cliente agora."}
+        db.commit()  # já saiu para o WhatsApp: não pode sumir se o turno falhar depois
+        note = "Mensagem enviada ao cliente nesta conversa pelo sistema (ele já recebeu; não repita o conteúdo)."
+        result["message"] = f"{result['message']} {note}" if result.get("message") else note
+        return result
 
     # ── Aprovações ───────────────────────────────────────────────────────────
 

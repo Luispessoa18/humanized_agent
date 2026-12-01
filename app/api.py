@@ -2,15 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import service
+from . import media as media_store, service
 from .deps import api_key_auth, get_db, get_sidecar
 from .models import ApiKey, Channel, Contact, Conversation, Message
 from .sidecar import SidecarClient, SidecarError
@@ -33,10 +34,19 @@ class ContactIn(BaseModel):
     attributes: dict[str, str | int | float | bool | None] | None = None
 
 
+class MediaIn(BaseModel):
+    base64: str = Field(description="Arquivo em base64 (até 16 MB)", max_length=23_000_000)
+    mime: str = Field(max_length=100, description="Ex.: image/jpeg, application/pdf, audio/ogg")
+    filename: str | None = Field(default=None, max_length=200)
+    #: Áudio como mensagem de voz (webm é convertido para ogg/opus).
+    ptt: bool = False
+
+
 class MessageIn(BaseModel):
     channel_id: str
     to: str = Field(description="Telefone com DDI, ex.: +5511999990000")
-    text: str = Field(min_length=1, max_length=4000)
+    text: str = Field(default="", max_length=4000, description="Texto (ou legenda do arquivo)")
+    media: MediaIn | None = None
 
 
 def _channel(c: Channel) -> dict:
@@ -53,6 +63,7 @@ def _message(m: Message) -> dict:
         "id": m.id,
         "direction": m.direction,
         "text": m.text,
+        "media": service.public_media(m.media),
         "status": m.status,
         "sender": m.sender,
         "created_at": m.created_at.isoformat(),
@@ -190,9 +201,23 @@ def list_messages(
     return [_message(m) for m in reversed(rows)]
 
 
+@router.get("/media/{message_id}")
+def get_media(message_id: str, request: Request, key: ApiKey = Depends(api_key_auth),
+              db: Session = Depends(get_db, scope="function")):
+    """Arquivo de uma mensagem (comprovante, áudio, PDF) do seu workspace, em base64."""
+    msg = db.get(Message, message_id)
+    if not msg or msg.workspace_id != key.workspace_id or not msg.media:
+        raise HTTPException(404, "Arquivo não encontrado")
+    path = media_store.path_for(request.app.state.settings.media_dir, msg.workspace_id, msg.id)
+    if not path.is_file():
+        raise HTTPException(404, "Arquivo não encontrado")
+    return {**service.public_media(msg.media), "base64": base64.b64encode(path.read_bytes()).decode()}
+
+
 @router.post("/messages", status_code=201)
 def send_message(
     body: MessageIn,
+    request: Request,
     key: ApiKey = Depends(api_key_auth),
     db: Session = Depends(get_db, scope="function"),
     sidecar: SidecarClient = Depends(get_sidecar),
@@ -201,10 +226,21 @@ def send_message(
     phone = service.normalize_phone(body.to)
     if not phone:
         raise HTTPException(422, "Telefone inválido")
+    if not body.text.strip() and not body.media:
+        raise HTTPException(422, "Envie texto ou arquivo")
     contact = service.upsert_contact(db, key.workspace_id, phone=phone)
     conv = service.get_conversation(db, ch, contact)
     try:
-        msg = service.send_text(db, sidecar, conv, body.text, sender=f"api:{key.prefix}")
+        if body.media:
+            try:
+                data = media_store.decode(body.media.base64)
+            except media_store.MediaError as e:
+                raise HTTPException(422, str(e)) from e
+            msg = service.send_media(db, sidecar, conv, data=data, mime=body.media.mime,
+                                     filename=body.media.filename, caption=body.text, ptt=body.media.ptt,
+                                     sender=f"api:{key.prefix}", media_dir=request.app.state.settings.media_dir)
+        else:
+            msg = service.send_text(db, sidecar, conv, body.text, sender=f"api:{key.prefix}")
     except service.SendError as e:
         db.commit()  # preserva a mensagem com status "failed"
         raise HTTPException(409, str(e)) from e

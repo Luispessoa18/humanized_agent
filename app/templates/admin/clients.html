@@ -1,0 +1,28 @@
+{% extends "admin/base.html" %}
+{% block title %}Clientes{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>Clientes</h1>{% include "admin/_period.html" %}</div>
+<div class="card">
+  <h2>Novo cliente</h2>
+  <form class="row wrap" hx-post="/admin/clientes" hx-target="#newnote">
+    <input name="name" placeholder="Nome (ex.: Dez Desenvolvimento Imobiliário)" required maxlength="120">
+    <input name="external_ref" placeholder="Referência no sistema de origem (opcional, ex.: portal:dez)" maxlength="120" pattern="[A-Za-z0-9_.:\-]{1,120}">
+    <button>Criar cliente</button>
+  </form>
+  <div id="newnote"></div>
+</div>
+<div class="card">
+  <div class="tablewrap"><table>
+    <thead><tr><th>Cliente</th><th>Referência</th><th class="n">Agentes</th><th class="n">Canais</th><th class="n">Conversas</th>
+      <th class="n">Requisições</th><th>Última chamada</th><th class="n">Custo</th></tr></thead>
+    <tbody>
+    {% for c in clients %}
+    <tr><td><a href="/admin/clientes/{{ c.ws.id }}">{{ c.ws.name }}</a>{% if not c.ws.active %} <span class="badge logged_out">suspenso</span>{% endif %}</td>
+      <td class="muted">{{ c.ws.external_ref or '—' }}</td><td class="n">{{ c.agents_on }}/{{ c.agents }}</td><td class="n">{{ c.channels }}</td>
+      <td class="n">{{ c.conversations|num }}</td><td class="n">{{ c.requests|num }}{% if c.request_errors %} <span class="error">({{ c.request_errors }} erro)</span>{% endif %}</td>
+      <td class="muted">{{ c.last_request|localtime if c.last_request else '—' }}</td><td class="n"><strong>{{ c.cost_usd|usd }}</strong></td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

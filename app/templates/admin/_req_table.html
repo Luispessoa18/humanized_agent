@@ -1,0 +1,13 @@
+<div class="tablewrap"><table class="compact">
+  <thead><tr><th>Quando</th>{% if names is defined %}<th>Cliente</th>{% endif %}<th>Chave</th><th>Rota</th><th class="n">Status</th><th class="n">Tempo</th><th>IP</th></tr></thead>
+  <tbody>
+  {% for r in reqs %}
+  <tr><td class="nowrap">{{ r.created_at|localtime('%d/%m %H:%M:%S') }}</td>
+    {% if names is defined %}<td>{% if r.workspace_id %}<a href="/admin/clientes/{{ r.workspace_id }}">{{ names.get(r.workspace_id, '?') }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+    <td><code>{{ r.key_prefix or '—' }}</code></td>
+    <td><span class="method">{{ r.method }}</span> <code>{{ r.route }}</code></td>
+    <td class="n"><span class="st st{{ (r.status // 100) }}">{{ r.status }}</span></td>
+    <td class="n">{{ r.duration_ms|num }} ms</td><td class="muted">{{ r.ip or '' }}</td></tr>
+  {% else %}<tr><td colspan="7" class="muted">Nenhuma requisição.</td></tr>{% endfor %}
+  </tbody>
+</table></div>

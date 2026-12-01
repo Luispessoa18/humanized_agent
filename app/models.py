@@ -22,9 +22,16 @@ class Base(DeclarativeBase):
 
 
 class Workspace(Base):
+    """Um cliente da plataforma. Tudo (canais, agentes, conversas, chaves) pertence a um workspace."""
+
     __tablename__ = "workspaces"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=new_id)
     name: Mapped[str] = mapped_column(String(120))
+    #: Identificador do cliente no sistema que o criou (ex.: slug do portal). Único quando informado
+    #: (conferido na API de administração: o SQLite não deixa acrescentar coluna UNIQUE).
+    external_ref: Mapped[str | None] = mapped_column(String(120))
+    #: Suspenso: a API recusa as chaves dele (403) e a IA não responde nas conversas dele.
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -79,6 +86,9 @@ class Agent(Base):
     handoff_message: Mapped[str] = mapped_column(
         Text, default="Claro! Vou chamar alguém da nossa equipe pra continuar com você por aqui."
     )
+    #: Chamar o cliente pelo nome do perfil do WhatsApp. Desligado: só o nome vindo do hospedeiro
+    #: (contato com `external_id`); o perfil pode ser apelido.
+    use_profile_name: Mapped[bool] = mapped_column(Boolean, default=True)
     temperature: Mapped[float] = mapped_column(Float, default=0.3)
     max_tokens: Mapped[int] = mapped_column(Integer, default=1024)
     allowed_tools: Mapped[list] = mapped_column(JSON, default=list)  # [] = nenhuma; ["*"] = todas
@@ -135,6 +145,9 @@ class AgentRun(Base):
     conversation_id: Mapped[str] = mapped_column(ForeignKey("conversations.id"), index=True)
     agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"))
     status: Mapped[str] = mapped_column(String(12))  # ok | handoff | error
+    #: Provedor e modelo usados no turno (o agente pode mudar depois; o custo fica com o que rodou).
+    provider: Mapped[str | None] = mapped_column(String(20))
+    model: Mapped[str | None] = mapped_column(String(80), index=True)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
@@ -228,6 +241,8 @@ class Message(Base):
     status: Mapped[str] = mapped_column(String(12), default="received")
     provider_message_id: Mapped[str | None] = mapped_column(String(160), unique=True)
     sender: Mapped[str | None] = mapped_column(String(60))  # painel | api:<chave> | (futuro) agent
+    #: Arquivo da mensagem (app/media.py): {id, kind, mime, filename, size, sha256}. None = só texto.
+    media: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 
 
@@ -295,4 +310,30 @@ class ProviderKey(Base):
     credential_enc: Mapped[str | None] = mapped_column(Text)
     credential_hint: Mapped[str | None] = mapped_column(String(8))
     base_url: Mapped[str | None] = mapped_column(String(200))  # ex.: endereço do 9router
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ApiRequest(Base):
+    """Uma chamada à API (/v1 e /admin/v1): quem, o quê, resultado e tempo. Alimenta o painel admin.
+    Nunca guarda corpo, cabeçalhos nem a chave — só o prefixo dela."""
+
+    __tablename__ = "api_requests"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    workspace_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    key_prefix: Mapped[str | None] = mapped_column(String(16))
+    method: Mapped[str] = mapped_column(String(8))
+    route: Mapped[str] = mapped_column(String(200), index=True)  # modelo da rota: /v1/agents/{agent_id}
+    status: Mapped[int] = mapped_column(Integer, index=True)
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)
+    ip: Mapped[str | None] = mapped_column(String(45))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class ModelPrice(Base):
+    """Preço por 1M de tokens definido no painel admin. Vence a tabela embutida em ai/providers.py."""
+
+    __tablename__ = "model_prices"
+    model: Mapped[str] = mapped_column(String(80), primary_key=True)
+    input_per_mtok: Mapped[float] = mapped_column(Float, default=0.0)
+    output_per_mtok: Mapped[float] = mapped_column(Float, default=0.0)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

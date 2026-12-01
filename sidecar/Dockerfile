@@ -1,5 +1,6 @@
 # WhatsApp dos atendentes por QR code (Baileys) — ver docs/08.
 FROM node:22-alpine
+RUN apk add --no-cache ffmpeg
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data/sessions PORT=3010
 COPY package.json package-lock.json* ./

@@ -235,17 +235,34 @@ class FakeProvider:
 
 #: Provedores compatíveis com a API da OpenAI. `need_url`: o endereço é escolhido pelo operador.
 OPENAI_PRESETS: dict[str, dict] = {
+    "openai": {"base_url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY", "need_url": False, "headers": {}},
+    # Gemini pela camada compatível com a OpenAI do Google (chave do AI Studio).
+    "gemini": {"base_url": "https://generativelanguage.googleapis.com/v1beta/openai", "key_env": "GEMINI_API_KEY",
+               "need_url": False, "headers": {}},
     "openrouter": {"base_url": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY", "need_url": False,
                    "headers": {"X-Title": "WA-agent"}},
     "9router": {"base_url": None, "key_env": "NINEROUTER_API_KEY", "need_url": True, "headers": {}},
+    # Qualquer API compatível com a da OpenAI (Groq, DeepSeek, Mistral, Together, vLLM próprio…): endereço e chave do operador.
+    "custom": {"base_url": None, "key_env": None, "need_url": True, "headers": {}},
     "local": {"base_url": None, "key_env": None, "need_url": False, "headers": {}},
 }
 
+#: Provedores que aceitam chave guardada (Chaves de IA) e o nome mostrado ao operador.
+PROVIDERS: tuple[str, ...] = ("anthropic", "openai", "gemini", "openrouter", "9router", "custom", "local")
+PROVIDER_LABEL: dict[str, str] = {"anthropic": "Claude (Anthropic)", "openai": "ChatGPT (OpenAI)", "gemini": "Gemini (Google)",
+                                  "openrouter": "OpenRouter", "9router": "9router", "custom": "Personalizado (compatível com OpenAI)",
+                                  "local": "Modelo local"}
+#: Precisam do endereço (no agente ou junto da chave).
+NEEDS_URL: tuple[str, ...] = tuple(p for p, c in OPENAI_PRESETS.items() if c["need_url"])
+
 
 def normalize_base(url: str) -> str:
-    """Aceita `http://host:8080` (llama.cpp) ou `https://host/v1`: sempre termina em /v1."""
+    """Endereço só com host (`http://host:8080`, llama.cpp) ganha /v1; com caminho (`https://host/v1`,
+    `…/v1beta/openai` do Gemini) fica como está."""
+    from urllib.parse import urlsplit
+
     url = url.rstrip("/")
-    return url if url.endswith("/v1") else url + "/v1"
+    return url + "/v1" if urlsplit(url).path in ("", "/") else url
 
 
 def provider_for(agent, settings, *, client=None, transport=None) -> LlmProvider:  # noqa: ANN001

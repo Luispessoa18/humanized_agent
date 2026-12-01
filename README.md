@@ -121,7 +121,8 @@ Crie a chave em **Chaves de API**. Documentação interativa em `/docs`.
 
 **Chamada de ferramenta** (WA-agent → seu sistema): `POST <url da ferramenta>` com
 `{tool, arguments, conversation_id, channel_id, actor:{workspace_id, id, external_id, name, phone}}`,
-assinada com o `secret` da ferramenta. Responda `{"status":"ok","data":{...}}`. **Aplique o seu próprio
+assinada com o `secret` da ferramenta. Responda `{"status":"ok","data":{...}}`. Para mandar ao cliente algo que a IA não
+pode ver (ex.: link com token), inclua `"deliver": {"text": "…", "redacted": "…"}`: o WA-agent envia `text` no chat e guarda só `redacted`. **Aplique o seu próprio
 escopo a partir de `actor`** e devolva só o necessário: o que você responder o modelo lê.
 
 ## Provedores de IA
@@ -150,6 +151,24 @@ Conexões (URL + chave do sistema, cifrada), leitura de etapa/tags/campos, ferra
   mapa visual, grafo das decisões.
 - **Falta:** transcrição de áudio (Whisper) — exige baixar a mídia no sidecar; Cloud API oficial direta;
   Alembic; SSE; fallback entre agentes; cifrar também os segredos de ferramentas/webhooks.
+
+## Produção (hidrachat.cloud) e painel admin
+
+Em produção o serviço roda como **Hidrachat** em `https://hidrachat.cloud` (nginx + Let's Encrypt; site em
+`/etc/nginx/sites-available/hidrachat.cloud`). O uvicorn e o sidecar ouvem **só em 127.0.0.1** (8765 e 3765); a porta
+8765 não fica aberta no firewall. `/internal/` é bloqueado no nginx; `/login` e a API têm limite por IP.
+
+- `/` landing pública · `/login` entra no painel · `/docs` API.
+- **`/admin`** (mesma senha do painel): todos os clientes (workspaces), agentes, requisições à API, tokens e custo
+  estimado por período, cliente, agente e modelo; criar cliente, gerar/revogar chave, suspender, preço por modelo.
+- **API de administração `/admin/v1`** com `Authorization: Bearer $WA_ADMIN_API_KEY` (só no `.env`, nunca para cliente):
+  `GET/POST /admin/v1/workspaces` (`external_ref` único, devolve a 1ª chave uma vez), `PATCH /admin/v1/workspaces/{id}`
+  (`name`, `active`), `GET/POST /admin/v1/workspaces/{id}/keys`, `POST …/keys/{key_id}/revoke`, `GET /admin/v1/usage?days=&workspace_id=`.
+- Cliente suspenso: as chaves dele recebem 403 e a IA não responde nas conversas dele.
+- Cada chamada a `/v1` e `/admin/v1` fica em `api_requests` (rota, status, tempo, IP, prefixo da chave; nunca corpo
+  nem chave), 90 dias. Custo = tokens × preço do modelo (`model_prices`, editável em *Admin › Preços*; senão a tabela
+  de `ai/providers.py`). Cada turno grava `provider` e `model` usados.
+- Produção exige `WA_ADMIN_PASSWORD` com 12+ caracteres e `WA_ADMIN_API_KEY` com 32+ (se definida).
 
 ## Segurança
 Chaves de API só como hash; eventos do sidecar e webhooks assinados (HMAC); painel com CSRF e cookie

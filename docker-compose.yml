@@ -17,6 +17,7 @@ services:
     environment:
       WA_SIDECAR_SECRET: ${WA_SIDECAR_SECRET:-dev-sidecar-secret-change-me-0123456789}
       WA_AGENT_URL: http://server:8000
+      HOST: 0.0.0.0  # dentro do docker a rede é privada; fora dele o padrão é 127.0.0.1
     volumes: [wa-sessions:/data/sessions]
     # Sem "ports": só o servidor fala com o sidecar.
 

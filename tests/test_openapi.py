@@ -97,7 +97,7 @@ def test_docs_contain_no_real_secrets_or_private_endpoints():
 
 
 def test_docs_are_served_and_exported_file_is_up_to_date(client):
-    assert client.get("/openapi.json").json()["info"]["title"] == "WA-agent API"
+    assert client.get("/openapi.json").json()["info"]["title"] == "Hidrachat API"
     docs = client.get("/docs")
     assert docs.status_code == 200 and "swagger" in docs.text.lower() and "persistAuthorization" in docs.text
     assert client.get("/redoc").status_code == 200

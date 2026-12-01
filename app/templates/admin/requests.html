@@ -1,0 +1,30 @@
+{% extends "admin/base.html" %}
+{% block title %}Requisições{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>Requisições à API</h1><span class="muted">{{ total|num }} no filtro</span></div>
+<form class="row wrap card" method="get">
+  <select name="ws"><option value="">Todos os clientes</option>
+    {% for id, n in names.items() %}<option value="{{ id }}" {{ 'selected' if f.ws == id }}>{{ n }}</option>{% endfor %}</select>
+  <select name="status">
+    {% for v, l in [('', 'Qualquer status'), ('ok', 'Sucesso (2xx/3xx)'), ('4xx', 'Recusadas (4xx)'), ('5xx', 'Erro do servidor (5xx)')] %}
+    <option value="{{ v }}" {{ 'selected' if f.status == v }}>{{ l }}</option>{% endfor %}</select>
+  <input name="route" value="{{ f.route }}" placeholder="Rota contém… (ex.: /v1/inbound)" maxlength="100">
+  <button>Filtrar</button>
+</form>
+<div class="card">{% include "admin/_req_table.html" %}
+  {% if pages > 1 %}<nav class="pager">
+    {% if page > 1 %}<a href="?ws={{ f.ws }}&status={{ f.status }}&route={{ f.route|urlencode }}&page={{ page - 1 }}">← Mais novas</a>{% endif %}
+    <span class="muted">página {{ page }} de {{ pages }}</span>
+    {% if page < pages %}<a href="?ws={{ f.ws }}&status={{ f.status }}&route={{ f.route|urlencode }}&page={{ page + 1 }}">Mais antigas →</a>{% endif %}
+  </nav>{% endif %}
+</div>
+<div class="card">
+  <h2>Rotas mais chamadas (7 dias)</h2>
+  <div class="tablewrap"><table class="compact">
+    <thead><tr><th>Rota</th><th class="n">Chamadas</th><th class="n">Tempo médio</th></tr></thead>
+    <tbody>{% for route, method, n, avg in top %}
+      <tr><td><span class="method">{{ method }}</span> <code>{{ route }}</code></td><td class="n">{{ n|num }}</td><td class="n">{{ (avg or 0)|round|int|num }} ms</td></tr>
+    {% else %}<tr><td colspan="3" class="muted">Nada nos últimos 7 dias.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

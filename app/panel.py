@@ -86,7 +86,7 @@ def login(request: Request, password: str = Form(...)):
     if same_secret(password, request.app.state.settings.admin_password):
         request.session.clear()
         request.session["admin"] = True
-        return RedirectResponse("/channels", status_code=303)
+        return RedirectResponse("/admin", status_code=303)
     return render(request, "login.html", error="Senha incorreta.")
 
 
@@ -94,11 +94,6 @@ def login(request: Request, password: str = Form(...)):
 def logout(request: Request):
     request.session.clear()
     return htmx_redirect("/login")
-
-
-@protected.get("/")
-def home():
-    return RedirectResponse("/channels")
 
 
 # ── Canais ───────────────────────────────────────────────────────────────────

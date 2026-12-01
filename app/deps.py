@@ -8,7 +8,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .models import ApiKey, utcnow
+from .models import ApiKey, Workspace, utcnow
 from .security import hash_key
 from .sidecar import SidecarClient
 
@@ -28,7 +28,7 @@ def get_sidecar(request: Request) -> SidecarClient:
 
 
 def api_key_auth(
-    authorization: str | None = Header(default=None), db: Session = Depends(get_db, scope="function")
+    request: Request, authorization: str | None = Header(default=None), db: Session = Depends(get_db, scope="function")
 ) -> ApiKey:
     scheme, _, token = (authorization or "").partition(" ")
     if scheme.lower() != "bearer" or not token:
@@ -36,6 +36,12 @@ def api_key_auth(
     key = db.scalar(select(ApiKey).where(ApiKey.key_hash == hash_key(token.strip())))
     if not key or key.revoked_at:
         raise HTTPException(401, "Chave de API inválida")
+    # Para o registro de requisições (main.py): quem chamou, sem guardar a chave.
+    request.state.api_workspace_id = key.workspace_id
+    request.state.api_key_prefix = key.prefix
+    ws = db.get(Workspace, key.workspace_id)
+    if ws is not None and not ws.active:
+        raise HTTPException(403, "Conta suspensa. Fale com o suporte do Hidrachat.")
     key.last_used_at = utcnow()
     return key
 

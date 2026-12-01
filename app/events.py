@@ -18,7 +18,8 @@ router = APIRouter(tags=["internal"])
 @router.post("/internal/channel-events", include_in_schema=False)
 async def channel_events(request: Request, db: Session = Depends(get_db, scope="function")):
     body = await request.body()
-    if len(body) > 256 * 1024:
+    # Mensagem com mídia traz o arquivo em base64 (até 16 MB → ~22 MB).
+    if len(body) > 24 * 1024 * 1024:
         raise HTTPException(413, "Corpo muito grande")
     if not verify_signature(request.app.state.settings.sidecar_secret, body, request.headers.get("x-signature")):
         raise HTTPException(401, "Assinatura inválida")
@@ -33,7 +34,7 @@ async def channel_events(request: Request, db: Session = Depends(get_db, scope="
     if kind == "connection":
         service.ingest_connection(db, channel, ev)
     elif kind == "message":
-        service.ingest_message(db, channel, ev)
+        service.ingest_message(db, channel, ev, media_dir=request.app.state.settings.media_dir)
     elif kind == "status":
         service.ingest_status(db, channel, ev)
     return {"ok": True}

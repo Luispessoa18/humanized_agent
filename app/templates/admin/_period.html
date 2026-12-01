@@ -1,0 +1,1 @@
+<nav class="period">{% for d, label in periods.items() %}<a href="?days={{ d }}" class="{{ 'on' if d == days }}">{{ label }}</a>{% endfor %}</nav>

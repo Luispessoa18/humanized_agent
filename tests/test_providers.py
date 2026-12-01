@@ -166,3 +166,24 @@ def test_agent_with_9router_answers_through_the_engine(client, sidecar, monkeypa
         runs = list(db.scalars(select(AgentRun).order_by(AgentRun.created_at)))
         assert runs[-1].status == "error" and "NINEROUTER_API_KEY" in runs[-1].error and KEY not in json.dumps([r.error for r in runs])
         assert db.scalars(select(Conversation)).first().mode == "human"
+
+
+def test_new_presets_and_base_paths():
+    from app.ai.providers import NEEDS_URL, OPENAI_PRESETS, PROVIDERS
+
+    assert {"openai", "gemini", "custom"} <= set(PROVIDERS)
+    assert normalize_base("https://generativelanguage.googleapis.com/v1beta/openai/") == "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert normalize_base("https://api.groq.com/openai/v1") == "https://api.groq.com/openai/v1"
+    assert "custom" in NEEDS_URL and "9router" in NEEDS_URL and "gemini" not in NEEDS_URL
+    assert OPENAI_PRESETS["openai"]["base_url"] == "https://api.openai.com/v1"
+
+
+def test_gemini_and_custom_use_their_endpoint():
+    g = agent("gemini", model="gemini-2.5-flash")
+    g.resolved_key = "AIza-teste"
+    p = provider_for(g, SETTINGS)
+    assert str(p._client.base_url).rstrip("/") == "https://generativelanguage.googleapis.com/v1beta/openai"
+    p = provider_for(agent("custom", base_url="https://api.deepseek.com", model="deepseek-chat"), SETTINGS)
+    assert str(p._client.base_url).rstrip("/") == "https://api.deepseek.com/v1"
+    with pytest.raises(CredentialError):
+        provider_for(agent("custom", model="x"), SETTINGS)

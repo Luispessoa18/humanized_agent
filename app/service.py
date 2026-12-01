@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import humanize, webhooks
+from . import humanize, media as media_store, webhooks
 from .models import Agent, Channel, Contact, Conversation, Message, utcnow
 from .sidecar import SidecarClient
 
@@ -98,6 +99,57 @@ def schedule_reply(conv: Conversation, agent: Agent, prior: datetime | None) -> 
     conv.bot_due_at = debounce + timedelta(seconds=read)
 
 
+def send_media(
+    db: Session, sidecar: SidecarClient, conv: Conversation, *, data: bytes, mime: str,
+    filename: str | None, caption: str, ptt: bool, sender: str, media_dir: str,
+) -> Message:
+    """Envia um arquivo (imagem, PDF, áudio/voz). O arquivo fica guardado como os recebidos."""
+    channel, contact = conv.channel, conv.contact
+    msg = Message(workspace_id=conv.workspace_id, conversation_id=conv.id, direction="out",
+                  text=caption.strip()[:4000], status="pending", sender=sender)
+    db.add(msg)
+    db.flush()
+    msg.media = media_store.store(media_dir, conv.workspace_id, msg.id, data, mime, filename)
+    if not msg.text:
+        msg.text = {"image": "[imagem]", "audio": "[áudio]", "video": "[vídeo]"}.get(
+            msg.media["kind"], f"[documento] {msg.media.get('filename') or ''}".strip())
+    if channel.kind == "sim":
+        msg.status = "sent"
+        _touch(conv, msg.text, utcnow())
+        return msg
+    if channel.kind == "external":
+        msg.status = "sent"
+        webhooks.emit(db, conv.workspace_id, "message.send",
+                      {"conversation_id": conv.id, "channel_id": channel.id, "message_id": msg.id,
+                       "text": caption, "media": public_media(msg.media), "sender": sender,
+                       "contact": {"id": contact.id, "external_id": contact.external_id,
+                                   "name": contact.name, "phone": contact.phone, "tags": contact.tags or []}})
+        _touch(conv, msg.text, utcnow())
+        return msg
+    if channel.status != "connected":
+        raise SendError("O canal não está conectado.")
+    to = contact.jid or contact.phone
+    if not to:
+        raise SendError("Contato sem telefone.")
+    payload = {"base64": base64.b64encode(data).decode(), "mime": msg.media["mime"],
+               "filename": msg.media.get("filename") or "arquivo", "ptt": bool(ptt)}
+    if caption.strip() and msg.media["kind"] != "audio":
+        payload["caption"] = caption.strip()[:1024]
+    try:
+        provider_id = sidecar.send_media(channel.id, to, payload)
+    except Exception as e:  # noqa: BLE001 — qualquer falha de transporte vira "failed"
+        msg.status = "failed"
+        _touch(conv, msg.text, utcnow())
+        db.flush()
+        raise SendError("Falha ao enviar o arquivo pelo WhatsApp.") from e
+    msg.status = "sent"
+    if provider_id:
+        msg.provider_message_id = f"wa:{channel.id}:{provider_id}"
+    _touch(conv, msg.text, utcnow())
+    db.flush()
+    return msg
+
+
 # ── Eventos do sidecar ───────────────────────────────────────────────────────
 
 
@@ -113,8 +165,9 @@ def ingest_connection(db: Session, channel: Channel, ev: dict) -> None:
                       {"channel_id": channel.id, "status": channel.status, "phone": channel.phone})
 
 
-def ingest_message(db: Session, channel: Channel, ev: dict) -> Message | None:
-    """Idempotente por id do provedor. Devolve a mensagem criada ou None se repetida."""
+def ingest_message(db: Session, channel: Channel, ev: dict, media_dir: str | None = None) -> Message | None:
+    """Idempotente por id do provedor. Devolve a mensagem criada ou None se repetida. Mídia (base64
+    em `ev.media.data`) é gravada em disco; a IA lê um aviso no lugar do arquivo."""
     pid = f"wa:{channel.id}:{ev['messageId']}"
     if db.scalar(select(Message.id).where(Message.provider_message_id == pid)):
         return None
@@ -140,6 +193,17 @@ def ingest_message(db: Session, channel: Channel, ev: dict) -> Message | None:
         created_at=when,
     )
     db.add(msg)
+    raw_media = ev.get("media") if isinstance(ev.get("media"), dict) else None
+    if raw_media and raw_media.get("data") and media_dir:
+        try:
+            data = media_store.decode(str(raw_media["data"]))
+            db.flush()  # id da mensagem = nome do arquivo
+            msg.media = media_store.store(media_dir, channel.workspace_id, msg.id, data,
+                                          str(raw_media.get("mime") or ""), raw_media.get("filename"))
+            caption = re.sub(r"^\[[^\]]+\]\s*", "", msg.text).strip() or None
+            msg.text = media_store.text_for_ai(msg.media, caption)
+        except (media_store.MediaError, OSError):
+            pass  # segue com o marcador de texto do sidecar
     _touch(conv, msg.text, when)
     conv.unread += 1
     agent = db.get(Agent, channel.agent_id) if channel.agent_id else None
@@ -149,11 +213,18 @@ def ingest_message(db: Session, channel: Channel, ev: dict) -> Message | None:
     if channel.kind != "sim":
       webhooks.emit(db, channel.workspace_id, "message.received",
                   {"conversation_id": conv.id, "channel_id": channel.id, "message_id": msg.id,
-                   "mode": conv.mode, "text": msg.text,
+                   "mode": conv.mode, "text": msg.text, "media": public_media(msg.media),
                    "contact": {"id": contact.id, "external_id": contact.external_id,
                                "name": contact.name, "phone": contact.phone, "tags": contact.tags or []}})
     db.flush()
     return msg
+
+
+def public_media(meta: dict | None) -> dict | None:
+    """Metadados da mídia para a API/webhook (o arquivo se baixa por `GET /v1/media/{id}`)."""
+    if not meta:
+        return None
+    return {k: meta.get(k) for k in ("id", "kind", "mime", "filename", "size", "sha256")}
 
 
 _RANK = {"pending": 0, "sent": 1, "delivered": 2, "read": 3}
@@ -191,11 +262,15 @@ class SendError(Exception):
 
 
 def send_text(
-    db: Session, sidecar: SidecarClient, conv: Conversation, text: str, sender: str
+    db: Session, sidecar: SidecarClient, conv: Conversation, text: str, sender: str,
+    stored_text: str | None = None,
 ) -> Message:
+    """Envia `text`. `stored_text` (opcional) é o que fica gravado no histórico no lugar do texto real:
+    usado quando o texto leva uma credencial (link com token) que não pode ficar no banco nem voltar à IA."""
     text = text.strip()
     if not text or len(text) > 4000:
         raise SendError("Mensagem vazia ou maior que 4000 caracteres.")
+    real, text = text, (stored_text or text).strip()
     channel, contact = conv.channel, conv.contact
     if channel.kind == "sim":  # simulador do painel: só grava; nada sai para WhatsApp nem webhook
         msg = Message(workspace_id=conv.workspace_id, conversation_id=conv.id, direction="out", text=text,
@@ -211,7 +286,7 @@ def send_text(
         db.add(msg)
         db.flush()
         webhooks.emit(db, conv.workspace_id, "message.send",
-                      {"conversation_id": conv.id, "channel_id": channel.id, "message_id": msg.id, "text": text,
+                      {"conversation_id": conv.id, "channel_id": channel.id, "message_id": msg.id, "text": real,
                        "sender": sender, "contact": {"id": contact.id, "external_id": contact.external_id,
                                                      "name": contact.name, "phone": contact.phone, "tags": contact.tags or []}})
         _touch(conv, text, utcnow())
@@ -231,7 +306,7 @@ def send_text(
     )
     db.add(msg)
     try:
-        provider_id = sidecar.send(channel.id, to, text)
+        provider_id = sidecar.send(channel.id, to, real)
     except Exception as e:  # noqa: BLE001 — qualquer falha de transporte vira "failed"
         msg.status = "failed"
         _touch(conv, text, utcnow())

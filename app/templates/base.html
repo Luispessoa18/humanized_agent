@@ -3,14 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}WA-agent{% endblock %}</title>
+  <title>{% block title %}Hidrachat{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/htmx.min.js"></script>
 </head>
 <body hx-headers='{"X-CSRF": "{{ csrf }}"}'>
 {% if active is defined %}
 <header class="top">
-  <strong class="brand">WA-agent</strong>
+  <strong class="brand">Hidrachat</strong>
   <nav>
     <a href="/channels" class="{{ 'on' if active == 'channels' }}">Canais</a>
     <a href="/inbox" class="{{ 'on' if active == 'inbox' }}">Conversas</a>
@@ -23,6 +24,7 @@
     <a href="/tools" class="{{ 'on' if active == 'tools' }}">Ferramentas</a>
     <a href="/webhooks" class="{{ 'on' if active == 'webhooks' }}">Webhooks</a>
     <a href="/keys" class="{{ 'on' if active == 'keys' }}">Chaves de API</a>
+    <a href="/admin">Admin</a>
   </nav>
   <button class="link" hx-post="/logout">Sair</button>
 </header>

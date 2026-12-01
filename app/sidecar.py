@@ -42,6 +42,10 @@ class SidecarClient:
         self._call("POST", f"/sessions/{session_id}/presence",
                    json={"to": to, "readMessageId": read_message_id, "composing": composing})
 
+    def send_media(self, session_id: str, to: str, media: dict) -> str | None:
+        """Arquivo: {base64, mime, filename, caption?, ptt?}. Voz em webm vira ogg/opus no sidecar."""
+        return self._call("POST", f"/sessions/{session_id}/send", json={"to": to, "media": media}).get("messageId")
+
     def send(self, session_id: str, to: str, text: str) -> str | None:
         return self._call("POST", f"/sessions/{session_id}/send", json={"to": to, "text": text}).get(
             "messageId"

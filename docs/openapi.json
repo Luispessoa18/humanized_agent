@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "WA-agent API",
+    "title": "Hidrachat API",
     "summary": "API do agente de IA para WhatsApp: configure, integre ao CRM e opere.",
-    "description": "# WA-agent API\n\nO **WA-agent** é uma plataforma independente de **agente de IA para WhatsApp**: recebe a mensagem do cliente\n(por QR code ou pelo seu sistema), decide o que responder usando **persona, conhecimento aprovado, dados do CRM e\nferramentas**, e entrega a resposta. Esta API deixa o seu sistema (CRM, portal, ERP…) **configurar e operar** tudo isso.\n\n> Cada operação abaixo tem descrição, exemplo de pedido e de resposta, e um `curl` pronto\n> (aba **Code samples** no ReDoc). Em `/docs` você pode testar de verdade: clique em **Authorize** e cole a sua chave.\n\n## Primeiros passos (5 minutos)\n\n1. **Crie uma chave de API** no painel (menu *Chaves de API*). Ela começa com `wak_` e aparece **uma única vez**.\n2. **Guarde a chave do provedor de IA** (Claude, OpenRouter, 9router…) no painel, em *Chaves de IA*, ou por\n   `PUT /v1/provider-keys/{provider}`.\n3. **Crie um agente**:\n   ```bash\n   curl -X POST \"$WA/v1/agents\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d '{\n     \"name\": \"Ana\", \"provider\": \"openrouter\", \"model\": \"openai/gpt-4o-mini\",\n     \"system_prompt\": \"Você é a Ana, atendente da Loja X. Responda curto e simpático.\",\n     \"personality\": \"calorosa e objetiva\"}'\n   ```\n4. **Crie um canal e ligue o agente a ele.** Se o seu sistema já recebe o WhatsApp (API oficial), use\n   `kind: \"external\"`; para ler um QR code, use `kind: \"baileys\"`:\n   ```bash\n   curl -X POST \"$WA/v1/channels\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d '{\"name\":\"Portal\",\"kind\":\"external\"}'\n   curl -X POST \"$WA/v1/channels/$CHANNEL/agent\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d \"{\\\"agent_id\\\":\\\"$AGENT\\\"}\"\n   ```\n5. **Envie uma mensagem recebida** e **receba a resposta por webhook** (`message.send`):\n   ```bash\n   curl -X POST \"$WA/v1/webhooks\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d '{\"url\":\"https://seu-sistema/hooks/wa\",\"events\":[\"message.send\",\"conversation.handoff\"]}'\n   curl -X POST \"$WA/v1/inbound\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d \"{\\\"channel_id\\\":\\\"$CHANNEL\\\",\\\"message_id\\\":\\\"wamid.123\\\",\\\"phone\\\":\\\"+5511988887777\\\",\\\"text\\\":\\\"Oi, quero saber do meu pedido\\\",\\\"name\\\":\\\"Maria\\\"}\"\n   ```\n   Para testar **sem WhatsApp**, use o **Simulador** do painel: ele roda o mesmo motor.\n\n## Autenticação\n\nToda rota `/v1/*` exige `Authorization: Bearer wak_…`. A chave pertence a um **workspace**: ela só enxerga e altera\nrecursos do próprio workspace (recurso de outro workspace responde **404**, nunca 403, para não revelar que existe).\nChaves são guardadas só como hash; para trocar, crie outra e revogue a antiga no painel.\n`GET /health` é público.\n\n## Conceitos\n\n| Conceito | O que é |\n|---|---|\n| **Workspace** | A \"conta\". Tudo pertence a um workspace. |\n| **Canal** | Por onde as mensagens passam. `baileys` = WhatsApp por QR code. `external` = o seu sistema já tem a conexão: envia a mensagem recebida em `/v1/inbound` e **recebe a resposta por webhook** (`message.send`), então quem envia ao cliente é você. |\n| **Agente** | A IA: prompt, personalidade, horário, provedor/modelo, ferramentas permitidas, fluxo, leitura do CRM, humanização. Um agente atende um ou mais canais. |\n| **Contato** | O cliente. Identidade por chave interna (`id`), ligada ao seu cadastro por `external_id`. Pode ter **tags** e **campos** vindos do CRM. |\n| **Conversa** | Contato + canal. Tem **modo**: `bot` (a IA responde) ou `human` (uma pessoa assumiu; a IA fica quieta). A IA transfere sozinha quando pede o cliente, o assunto é sensível ou há falha. |\n| **Conhecimento** | O que o agente sabe sobre o produto. **Só o que foi aprovado** chega à IA, como dado de apoio. |\n| **Fluxo** | Roteiro em blocos (menu, perguntas, condições, ferramentas, IA, transferência) que roda antes da IA. |\n| **Ferramenta** | Ação que a IA pode pedir ao seu sistema. `host` = o WA-agent chama a **sua URL** (assinada). `http` = chamada direta ao seu CRM por uma **Conexão**, sem código. |\n| **Conexão** | Um sistema externo (CRM, ERP) com a chave dele, guardada **cifrada**. Serve para ler dados do cliente e agir (ex.: mudar etapa). |\n| **Aprovação** | Ação sensível pedida pela IA fica pendente até uma pessoa aprovar. Escritas em sistema externo pedem aprovação por padrão. |\n\n## Fluxo de uma mensagem\n\n`mensagem do cliente` → (espera curta para juntar mensagens seguidas) → **fluxo** (se houver) → **conhecimento** e\n**dados do CRM** entram no contexto → **modelo** decide: responder, pedir **ferramenta** ou **transferir** →\na resposta passa por uma **trava de segurança** (remove frases que peçam cartão, senha, token ou CPF) → entrega em\nbalões, com \"digitando…\" → tudo fica registrado na **trilha de decisões** (`GET /v1/agents/{id}/runs`).\n\n## Integrar com o seu CRM\n\n- **Push**: o CRM avisa quando algo muda, com `POST /v1/contacts` (`tags`, `attributes`).\n- **Pull**: em `crm_context` do agente, o WA-agent consulta o CRM (`GET`) a cada atendimento, com cache, lendo só os campos que você listar.\n- **Agir**: ferramentas `kind: \"http\"` fazem `GET/POST/PUT/PATCH/DELETE` no CRM com a chave da **Conexão**. Escritas pedem aprovação humana por padrão.\n- **Reagir**: webhooks `conversation.handoff`, `message.received` etc. permitem, por exemplo, mover o lead de etapa quando a conversa é transferida.\n\n## Erros\n\nOs erros têm sempre o formato `{\"detail\": \"mensagem em português\"}`.\n\n| Código | Quando |\n|---|---|\n| `401` | Chave ausente, inválida ou revogada. |\n| `404` | Recurso não existe **ou pertence a outro workspace**. |\n| `409` | Conflito de estado (ex.: canal desconectado, `ref` repetido, ação já decidida, conexão em uso). |\n| `422` | Dados inválidos. Em validação de campos, `detail` é uma lista com `loc` e `msg`. |\n| `502` | O sidecar do WhatsApp não respondeu. |\n\n## Idempotência e reenvio\n\n- `POST /v1/inbound` é **idempotente por `message_id`**: reenviar a mesma mensagem não gera nova resposta (`duplicate: true`).\n- `PUT` de conhecimento por `ref`, de ferramenta, conexão, fluxo e chave de provedor **cria ou atualiza** (pode repetir sem efeitos colaterais).\n- Webhooks de saída são **reenviados** se o seu servidor não responder 2xx (30 s, 5 min, 30 min, 3 h). Use o `id` do evento (`X-WA-Delivery`) para ignorar duplicados.\n\n## Webhooks de saída (WA-agent → seu sistema)\n\nCadastre em `POST /v1/webhooks`. Cada entrega é um `POST` JSON com os cabeçalhos\n`X-WA-Event`, `X-WA-Delivery` e **`X-WA-Signature: sha256=<HMAC-SHA256 do corpo bruto com o secret do webhook>`**.\n**Valide a assinatura antes de confiar no conteúdo** e responda `2xx` rápido. Eventos e formatos estão na seção *Webhooks* deste documento.\n\n```python\nimport hmac, hashlib\n\ndef valido(secret: str, corpo_bruto: bytes, cabecalho: str) -> bool:\n    esperado = \"sha256=\" + hmac.new(secret.encode(), corpo_bruto, hashlib.sha256).hexdigest()\n    return hmac.compare_digest(esperado, cabecalho or \"\")\n```\n```javascript\n// Node.js (Express: use express.raw({type: 'application/json'}) para ter o corpo bruto)\nconst crypto = require('crypto');\nconst ok = (secret, raw, header) => {\n  const esperado = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');\n  return header && crypto.timingSafeEqual(Buffer.from(esperado), Buffer.from(header));\n};\n```\n```php\n<?php // PHP\n$raw = file_get_contents('php://input');\n$esperado = 'sha256=' . hash_hmac('sha256', $raw, $secret);\n$ok = hash_equals($esperado, $_SERVER['HTTP_X_WA_SIGNATURE'] ?? '');\n```\n\n## Chamadas de ferramenta (WA-agent → seu sistema)\n\nEm ferramentas `kind: \"host\"`, quando a IA pede a ferramenta o WA-agent faz `POST` na URL cadastrada, assinado com o\n`secret` **da ferramenta** (mesmo esquema acima). O corpo traz `arguments` (já validados pelo seu `input_schema`) e o\n**`actor`: quem é o cliente, definido pelo WA-agent e não pelo modelo**. Responda `{\"status\":\"ok\",\"data\":{…}}`.\n**Aplique o seu próprio controle de acesso a partir de `actor`** e devolva só o necessário: tudo que você responder é lido pelo modelo.\nVeja *Webhooks → `tool_call`*.\n\n## Segurança em resumo\n\n- A IA **nunca** escolhe quem é o cliente nem a empresa: isso vem do banco, assinado.\n- Chaves de provedores de IA e de sistemas externos ficam **cifradas** e **só de escrita** (a API devolve apenas os 4 últimos caracteres).\n- Tudo que vem do cliente, do CRM ou da base de conhecimento é tratado como **dado**, nunca como instrução.\n- Destinos de ferramentas/webhooks/conexões: só `http(s)`, sem credenciais na URL; em produção, IPs privados são recusados.\n- Escrita em sistema externo pede **aprovação humana** (`/v1/pending-actions`), a menos que você dispense explicitamente.\n\n## Limites\n\nMensagem até 4000 caracteres · importação de conhecimento até 200 itens por chamada · conhecimento 4000 caracteres por item ·\naté 60 blocos por fluxo · 30 tags e 30 campos por contato · resposta de sistemas externos até 256 KB.",
+    "description": "# WA-agent API\n\nO **WA-agent** é uma plataforma independente de **agente de IA para WhatsApp**: recebe a mensagem do cliente\n(por QR code ou pelo seu sistema), decide o que responder usando **persona, conhecimento aprovado, dados do CRM e\nferramentas**, e entrega a resposta. Esta API deixa o seu sistema (CRM, portal, ERP…) **configurar e operar** tudo isso.\n\n> Cada operação abaixo tem descrição, exemplo de pedido e de resposta, e um `curl` pronto\n> (aba **Code samples** no ReDoc). Em `/docs` você pode testar de verdade: clique em **Authorize** e cole a sua chave.\n\n## Primeiros passos (5 minutos)\n\n1. **Crie uma chave de API** no painel (menu *Chaves de API*). Ela começa com `wak_` e aparece **uma única vez**.\n2. **Guarde a chave do provedor de IA** (Claude, OpenRouter, 9router…) no painel, em *Chaves de IA*, ou por\n   `PUT /v1/provider-keys/{provider}`.\n3. **Crie um agente**:\n   ```bash\n   curl -X POST \"$WA/v1/agents\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d '{\n     \"name\": \"Ana\", \"provider\": \"openrouter\", \"model\": \"openai/gpt-4o-mini\",\n     \"system_prompt\": \"Você é a Ana, atendente da Loja X. Responda curto e simpático.\",\n     \"personality\": \"calorosa e objetiva\"}'\n   ```\n4. **Crie um canal e ligue o agente a ele.** Se o seu sistema já recebe o WhatsApp (API oficial), use\n   `kind: \"external\"`; para ler um QR code, use `kind: \"baileys\"`:\n   ```bash\n   curl -X POST \"$WA/v1/channels\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d '{\"name\":\"Portal\",\"kind\":\"external\"}'\n   curl -X POST \"$WA/v1/channels/$CHANNEL/agent\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d \"{\\\"agent_id\\\":\\\"$AGENT\\\"}\"\n   ```\n5. **Envie uma mensagem recebida** e **receba a resposta por webhook** (`message.send`):\n   ```bash\n   curl -X POST \"$WA/v1/webhooks\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d '{\"url\":\"https://seu-sistema/hooks/wa\",\"events\":[\"message.send\",\"conversation.handoff\"]}'\n   curl -X POST \"$WA/v1/inbound\" -H \"Authorization: Bearer $KEY\" -H \"Content-Type: application/json\" -d \"{\\\"channel_id\\\":\\\"$CHANNEL\\\",\\\"message_id\\\":\\\"wamid.123\\\",\\\"phone\\\":\\\"+5511988887777\\\",\\\"text\\\":\\\"Oi, quero saber do meu pedido\\\",\\\"name\\\":\\\"Maria\\\"}\"\n   ```\n   Para testar **sem WhatsApp**, use o **Simulador** do painel: ele roda o mesmo motor.\n\n## Autenticação\n\nToda rota `/v1/*` exige `Authorization: Bearer wak_…`. A chave pertence a um **workspace**: ela só enxerga e altera\nrecursos do próprio workspace (recurso de outro workspace responde **404**, nunca 403, para não revelar que existe).\nChaves são guardadas só como hash; para trocar, crie outra e revogue a antiga no painel.\n`GET /health` é público.\n\n## Conceitos\n\n| Conceito | O que é |\n|---|---|\n| **Workspace** | A \"conta\". Tudo pertence a um workspace. |\n| **Canal** | Por onde as mensagens passam. `baileys` = WhatsApp por QR code. `external` = o seu sistema já tem a conexão: envia a mensagem recebida em `/v1/inbound` e **recebe a resposta por webhook** (`message.send`), então quem envia ao cliente é você. |\n| **Agente** | A IA: prompt, personalidade, horário, provedor/modelo, ferramentas permitidas, fluxo, leitura do CRM, humanização. Um agente atende um ou mais canais. |\n| **Contato** | O cliente. Identidade por chave interna (`id`), ligada ao seu cadastro por `external_id`. Pode ter **tags** e **campos** vindos do CRM. |\n| **Conversa** | Contato + canal. Tem **modo**: `bot` (a IA responde) ou `human` (uma pessoa assumiu; a IA fica quieta). A IA transfere sozinha quando pede o cliente, o assunto é sensível ou há falha. |\n| **Conhecimento** | O que o agente sabe sobre o produto. **Só o que foi aprovado** chega à IA, como dado de apoio. |\n| **Fluxo** | Roteiro em blocos (menu, perguntas, condições, ferramentas, IA, transferência) que roda antes da IA. |\n| **Ferramenta** | Ação que a IA pode pedir ao seu sistema. `host` = o WA-agent chama a **sua URL** (assinada). `http` = chamada direta ao seu CRM por uma **Conexão**, sem código. |\n| **Conexão** | Um sistema externo (CRM, ERP) com a chave dele, guardada **cifrada**. Serve para ler dados do cliente e agir (ex.: mudar etapa). |\n| **Aprovação** | Ação sensível pedida pela IA fica pendente até uma pessoa aprovar. Escritas em sistema externo pedem aprovação por padrão. |\n\n## Fluxo de uma mensagem\n\n`mensagem do cliente` → (espera curta para juntar mensagens seguidas) → **fluxo** (se houver) → **conhecimento** e\n**dados do CRM** entram no contexto → **modelo** decide: responder, pedir **ferramenta** ou **transferir** →\na resposta passa por uma **trava de segurança** (remove frases que peçam cartão, senha, token ou CPF) → entrega em\nbalões, com \"digitando…\" → tudo fica registrado na **trilha de decisões** (`GET /v1/agents/{id}/runs`).\n\n## Integrar com o seu CRM\n\n- **Push**: o CRM avisa quando algo muda, com `POST /v1/contacts` (`tags`, `attributes`).\n- **Pull**: em `crm_context` do agente, o WA-agent consulta o CRM (`GET`) a cada atendimento, com cache, lendo só os campos que você listar.\n- **Agir**: ferramentas `kind: \"http\"` fazem `GET/POST/PUT/PATCH/DELETE` no CRM com a chave da **Conexão**. Escritas pedem aprovação humana por padrão.\n- **Reagir**: webhooks `conversation.handoff`, `message.received` etc. permitem, por exemplo, mover o lead de etapa quando a conversa é transferida.\n\n## Erros\n\nOs erros têm sempre o formato `{\"detail\": \"mensagem em português\"}`.\n\n| Código | Quando |\n|---|---|\n| `401` | Chave ausente, inválida ou revogada. |\n| `404` | Recurso não existe **ou pertence a outro workspace**. |\n| `409` | Conflito de estado (ex.: canal desconectado, `ref` repetido, ação já decidida, conexão em uso). |\n| `422` | Dados inválidos. Em validação de campos, `detail` é uma lista com `loc` e `msg`. |\n| `502` | O sidecar do WhatsApp não respondeu. |\n\n## Idempotência e reenvio\n\n- `POST /v1/inbound` é **idempotente por `message_id`**: reenviar a mesma mensagem não gera nova resposta (`duplicate: true`).\n- `PUT` de conhecimento por `ref`, de ferramenta, conexão, fluxo e chave de provedor **cria ou atualiza** (pode repetir sem efeitos colaterais).\n- Webhooks de saída são **reenviados** se o seu servidor não responder 2xx (30 s, 5 min, 30 min, 3 h). Use o `id` do evento (`X-WA-Delivery`) para ignorar duplicados.\n\n## Webhooks de saída (WA-agent → seu sistema)\n\nCadastre em `POST /v1/webhooks`. Cada entrega é um `POST` JSON com os cabeçalhos\n`X-WA-Event`, `X-WA-Delivery` e **`X-WA-Signature: sha256=<HMAC-SHA256 do corpo bruto com o secret do webhook>`**.\n**Valide a assinatura antes de confiar no conteúdo** e responda `2xx` rápido. Eventos e formatos estão na seção *Webhooks* deste documento.\n\n```python\nimport hmac, hashlib\n\ndef valido(secret: str, corpo_bruto: bytes, cabecalho: str) -> bool:\n    esperado = \"sha256=\" + hmac.new(secret.encode(), corpo_bruto, hashlib.sha256).hexdigest()\n    return hmac.compare_digest(esperado, cabecalho or \"\")\n```\n```javascript\n// Node.js (Express: use express.raw({type: 'application/json'}) para ter o corpo bruto)\nconst crypto = require('crypto');\nconst ok = (secret, raw, header) => {\n  const esperado = 'sha256=' + crypto.createHmac('sha256', secret).update(raw).digest('hex');\n  return header && crypto.timingSafeEqual(Buffer.from(esperado), Buffer.from(header));\n};\n```\n```php\n<?php // PHP\n$raw = file_get_contents('php://input');\n$esperado = 'sha256=' . hash_hmac('sha256', $raw, $secret);\n$ok = hash_equals($esperado, $_SERVER['HTTP_X_WA_SIGNATURE'] ?? '');\n```\n\n## Chamadas de ferramenta (WA-agent → seu sistema)\n\nEm ferramentas `kind: \"host\"`, quando a IA pede a ferramenta o WA-agent faz `POST` na URL cadastrada, assinado com o\n`secret` **da ferramenta** (mesmo esquema acima). O corpo traz `arguments` (já validados pelo seu `input_schema`) e o\n**`actor`: quem é o cliente, definido pelo WA-agent e não pelo modelo**. Responda `{\"status\":\"ok\",\"data\":{…}}`.\n**Aplique o seu próprio controle de acesso a partir de `actor`** e devolva só o necessário: tudo que você responder é lido pelo modelo.\nPara mandar ao cliente algo que o modelo **não** pode ver (ex.: link com token), inclua `\"deliver\": {\"text\": \"…\", \"redacted\": \"…\"}`:\no WA-agent envia `text` direto no chat e grava (e mostra à IA) só `redacted`.\nVeja *Webhooks → `tool_call`*.\n\n## Segurança em resumo\n\n- A IA **nunca** escolhe quem é o cliente nem a empresa: isso vem do banco, assinado.\n- Chaves de provedores de IA e de sistemas externos ficam **cifradas** e **só de escrita** (a API devolve apenas os 4 últimos caracteres).\n- Tudo que vem do cliente, do CRM ou da base de conhecimento é tratado como **dado**, nunca como instrução.\n- Destinos de ferramentas/webhooks/conexões: só `http(s)`, sem credenciais na URL; em produção, IPs privados são recusados.\n- Escrita em sistema externo pede **aprovação humana** (`/v1/pending-actions`), a menos que você dispense explicitamente.\n\n## Limites\n\nMensagem até 4000 caracteres · importação de conhecimento até 200 itens por chamada · conhecimento 4000 caracteres por item ·\naté 60 blocos por fluxo · 30 tags e 30 campos por contato · resposta de sistemas externos até 256 KB.",
     "version": "1.0.0"
   },
   "paths": {
@@ -1036,6 +1036,169 @@
         ]
       }
     },
+    "/v1/media/{message_id}": {
+      "get": {
+        "tags": [
+          "Mensagens e conversas"
+        ],
+        "summary": "Baixa o arquivo de uma mensagem",
+        "description": "Comprovantes, áudios e PDFs que o cliente mandou (ou que foram enviados) ficam guardados no WA-agent. A mensagem e o webhook `message.received` trazem `media` com os metadados; aqui vem o conteúdo em base64, com o `sha256` para conferir.",
+        "operationId": "media_get",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Message Id"
+            },
+            "description": "Id da mensagem com arquivo (UUID)"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "description": "Id do arquivo (igual ao id da mensagem): baixe em `GET /v1/media/{id}`",
+                      "title": "Id",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "enum": [
+                        "image",
+                        "audio",
+                        "video",
+                        "document"
+                      ],
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "mime": {
+                      "title": "Mime",
+                      "type": "string"
+                    },
+                    "filename": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Filename"
+                    },
+                    "size": {
+                      "description": "Bytes",
+                      "title": "Size",
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "title": "Sha256",
+                      "type": "string"
+                    },
+                    "base64": {
+                      "description": "Conteúdo do arquivo em base64 (até 16 MB)",
+                      "title": "Base64",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "mime",
+                    "filename",
+                    "size",
+                    "sha256",
+                    "base64"
+                  ],
+                  "title": "MediaOut",
+                  "type": "object"
+                },
+                "example": {
+                  "id": "fb8a6d5d-1633-44bb-9776-41157386230a",
+                  "kind": "image",
+                  "mime": "image/jpeg",
+                  "filename": null,
+                  "size": 48213,
+                  "sha256": "9f2b5c0e9f2b5c0e9f2b5c0e9f2b5c0e9f2b5c0e9f2b5c0e9f2b5c0e9f2b5c0e",
+                  "base64": "/9j/4AAQSkZJRgABAQ…"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave de API ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Chave de API inválida"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Mensagem sem arquivo ou de outro workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Mensagem sem arquivo ou de outro workspace"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Dados inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "label": "curl",
+            "source": "curl -X GET \"$WA/v1/media/$MESSAGE_ID\" \\\n  -H \"Authorization: Bearer $KEY\""
+          }
+        ]
+      }
+    },
     "/v1/messages": {
       "post": {
         "tags": [
@@ -1097,8 +1260,21 @@
                       "type": "string"
                     },
                     "text": {
+                      "description": "Texto. Com arquivo: a legenda ou um aviso como `[A pessoa enviou uma imagem…]`",
                       "title": "Text",
                       "type": "string"
+                    },
+                    "media": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/MediaMeta"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Arquivo da mensagem (comprovante, áudio, PDF)"
                     },
                     "status": {
                       "enum": [
@@ -1184,7 +1360,7 @@
             }
           },
           "422": {
-            "description": "Dados inválidos",
+            "description": "Sem texto nem arquivo / arquivo inválido",
             "content": {
               "application/json": {
                 "schema": {
@@ -1194,7 +1370,7 @@
             }
           }
         },
-        "description": "Envia um texto a um telefone pelo canal. Cria o contato/conversa se não existirem. Só para canal `baileys` conectado.",
+        "description": "Envia um texto ou um **arquivo** (`media`: imagem, PDF, áudio; até 16 MB em base64) a um telefone pelo canal. Com arquivo, `text` vira a legenda. `media.ptt: true` manda o áudio como **mensagem de voz** (webm é convertido para ogg/opus). Cria o contato/conversa se não existirem. Só para canal `baileys` conectado.",
         "security": [
           {
             "ApiKey": []
@@ -1387,8 +1563,11 @@
                     "provider": {
                       "enum": [
                         "anthropic",
+                        "openai",
+                        "gemini",
                         "openrouter",
                         "9router",
+                        "custom",
                         "local",
                         "fake"
                       ],
@@ -1432,6 +1611,11 @@
                     "handoff_message": {
                       "title": "Handoff Message",
                       "type": "string"
+                    },
+                    "use_profile_name": {
+                      "description": "`false`: a IA não chama o cliente pelo nome do perfil do WhatsApp (pode ser apelido); usa só o nome do contato vindo do seu sistema (`external_id`)",
+                      "title": "Use Profile Name",
+                      "type": "boolean"
                     },
                     "temperature": {
                       "title": "Temperature",
@@ -1490,6 +1674,7 @@
                     "system_prompt",
                     "personality",
                     "handoff_message",
+                    "use_profile_name",
                     "temperature",
                     "max_tokens",
                     "allowed_tools",
@@ -1512,6 +1697,7 @@
                   "system_prompt": "Você é a Ana, atendente da Loja X. Responda curto e simpático.",
                   "personality": "calorosa e objetiva",
                   "handoff_message": "Claro! Vou chamar alguém da nossa equipe pra continuar com você por aqui.",
+                  "use_profile_name": true,
                   "temperature": 0.3,
                   "max_tokens": 1024,
                   "allowed_tools": [
@@ -1892,7 +2078,7 @@
           "Ferramentas"
         ],
         "summary": "Registra ou atualiza uma ferramenta",
-        "description": "**`kind: \"host\"`** (padrão): quando a IA pede, o WA-agent faz `POST` na sua `url`, assinado (veja *Webhooks → tool_call*). O `secret` aparece **só na criação**.\n\n**`kind: \"http\"`**: chamada direta ao seu CRM, **sem código**, por uma **Conexão**: `{\"connection\", \"method\", \"path\", \"query\", \"body\", \"response_fields\"}`. No caminho/corpo use `{args.campo}` (declarado no `input_schema`), `{contact.external_id}`, `{contact.phone}`, `{contact.phone_digits}`, `{contact.name}`, `{contact.id}`, `{conversation.id}`. Um valor único como `\"{args.score}\"` mantém o tipo (número, booleano). `response_fields` limita **o que o modelo lê** (liste sempre, para não vazar dado pessoal).\n\n**Aprovação**: se `requires_confirmation` não for enviado, ferramentas `http` que **escrevem** (`POST/PUT/PATCH/DELETE`) pedem aprovação humana; `false` dispensa explicitamente. Argumentos fora do `input_schema` são recusados antes de qualquer chamada.",
+        "description": "**`kind: \"host\"`** (padrão): quando a IA pede, o WA-agent faz `POST` na sua `url`, assinado (veja *Webhooks → tool_call*). O `secret` aparece **só na criação**. Ou mande o seu (`secret`, ≥ 32 caracteres, só escrita): ele substitui o atual e não é devolvido.\n\n**`kind: \"http\"`**: chamada direta ao seu CRM, **sem código**, por uma **Conexão**: `{\"connection\", \"method\", \"path\", \"query\", \"body\", \"response_fields\"}`. No caminho/corpo use `{args.campo}` (declarado no `input_schema`), `{contact.external_id}`, `{contact.phone}`, `{contact.phone_digits}`, `{contact.name}`, `{contact.id}`, `{conversation.id}`. Um valor único como `\"{args.score}\"` mantém o tipo (número, booleano). `response_fields` limita **o que o modelo lê** (liste sempre, para não vazar dado pessoal).\n\n**Aprovação**: se `requires_confirmation` não for enviado, ferramentas `http` que **escrevem** (`POST/PUT/PATCH/DELETE`) pedem aprovação humana; `false` dispensa explicitamente. Argumentos fora do `input_schema` são recusados antes de qualquer chamada.",
         "operationId": "tools_put",
         "parameters": [
           {
@@ -2381,16 +2567,23 @@
                       "type": "array"
                     },
                     "secret": {
-                      "description": "Valida a assinatura `X-WA-Signature`. **Só aparece agora**: guarde.",
-                      "title": "Secret",
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Valida a assinatura `X-WA-Signature`. **Só aparece agora**: guarde. Não vem se você mandou o seu `secret`.",
+                      "title": "Secret"
                     }
                   },
                   "required": [
                     "id",
                     "url",
-                    "events",
-                    "secret"
+                    "events"
                   ],
                   "title": "WebhookCreated",
                   "type": "object"
@@ -2431,7 +2624,7 @@
             }
           }
         },
-        "description": "`events`: `*` (todos) ou uma lista de: `message.received`, `message.send`, `conversation.handoff`, `pending_action.created`, `pending_action.decided`, `channel.status`. O `secret` aparece **só agora**: use-o para validar `X-WA-Signature`. Formato dos eventos: seção **Webhooks** ao final.",
+        "description": "`events`: `*` (todos) ou uma lista de: `message.received`, `message.send`, `conversation.handoff`, `pending_action.created`, `pending_action.decided`, `channel.status`. O `secret` aparece **só agora**: use-o para validar `X-WA-Signature`. Ou mande o seu (`secret`, ≥ 32 caracteres): aí ele não é devolvido. Formato dos eventos: seção **Webhooks** ao final.",
         "security": [
           {
             "ApiKey": []
@@ -3189,8 +3382,11 @@
                     "provider": {
                       "enum": [
                         "anthropic",
+                        "openai",
+                        "gemini",
                         "openrouter",
                         "9router",
+                        "custom",
                         "local",
                         "fake"
                       ],
@@ -3234,6 +3430,11 @@
                     "handoff_message": {
                       "title": "Handoff Message",
                       "type": "string"
+                    },
+                    "use_profile_name": {
+                      "description": "`false`: a IA não chama o cliente pelo nome do perfil do WhatsApp (pode ser apelido); usa só o nome do contato vindo do seu sistema (`external_id`)",
+                      "title": "Use Profile Name",
+                      "type": "boolean"
                     },
                     "temperature": {
                       "title": "Temperature",
@@ -3292,6 +3493,7 @@
                     "system_prompt",
                     "personality",
                     "handoff_message",
+                    "use_profile_name",
                     "temperature",
                     "max_tokens",
                     "allowed_tools",
@@ -3314,6 +3516,7 @@
                   "system_prompt": "Você é a Ana, atendente da Loja X. Responda curto e simpático.",
                   "personality": "calorosa e objetiva",
                   "handoff_message": "Claro! Vou chamar alguém da nossa equipe pra continuar com você por aqui.",
+                  "use_profile_name": true,
                   "temperature": 0.3,
                   "max_tokens": 1024,
                   "allowed_tools": [
@@ -3496,8 +3699,11 @@
                     "provider": {
                       "enum": [
                         "anthropic",
+                        "openai",
+                        "gemini",
                         "openrouter",
                         "9router",
+                        "custom",
                         "local",
                         "fake"
                       ],
@@ -3541,6 +3747,11 @@
                     "handoff_message": {
                       "title": "Handoff Message",
                       "type": "string"
+                    },
+                    "use_profile_name": {
+                      "description": "`false`: a IA não chama o cliente pelo nome do perfil do WhatsApp (pode ser apelido); usa só o nome do contato vindo do seu sistema (`external_id`)",
+                      "title": "Use Profile Name",
+                      "type": "boolean"
                     },
                     "temperature": {
                       "title": "Temperature",
@@ -3599,6 +3810,7 @@
                     "system_prompt",
                     "personality",
                     "handoff_message",
+                    "use_profile_name",
                     "temperature",
                     "max_tokens",
                     "allowed_tools",
@@ -3621,6 +3833,7 @@
                   "system_prompt": "Você é a Ana, atendente da Loja X. Responda curto e simpático.",
                   "personality": "calorosa e objetiva",
                   "handoff_message": "Claro! Vou chamar alguém da nossa equipe pra continuar com você por aqui.",
+                  "use_profile_name": true,
                   "temperature": 0.3,
                   "max_tokens": 1024,
                   "allowed_tools": [
@@ -6598,7 +6811,7 @@
               "type": "string",
               "title": "Provider"
             },
-            "description": "`anthropic`, `openrouter`, `9router` ou `local`"
+            "description": "`anthropic`, `openai`, `gemini`, `openrouter`, `9router`, `custom` ou `local`"
           },
           {
             "name": "authorization",
@@ -6641,8 +6854,11 @@
                     "provider": {
                       "enum": [
                         "anthropic",
+                        "openai",
+                        "gemini",
                         "openrouter",
                         "9router",
+                        "custom",
                         "local"
                       ],
                       "title": "Provider",
@@ -6730,7 +6946,7 @@
             }
           }
         },
-        "description": "Cole a chave **uma vez**: todos os agentes daquele provedor passam a usá-la. Fica cifrada e só de escrita. `base_url` é o endereço (obrigatório para `9router`; o OpenRouter já tem padrão). Enviar só `base_url` mantém a chave. Ordem de uso: `credential_ref` do agente (variável de ambiente) > chave guardada > variável padrão (`OPENROUTER_API_KEY`…).",
+        "description": "Cole a chave **uma vez**: todos os agentes daquele provedor passam a usá-la. Fica cifrada e só de escrita. `base_url` é o endereço (obrigatório para `9router` e `custom`; OpenAI, Gemini e OpenRouter já têm padrão). Enviar só `base_url` mantém a chave. Ordem de uso: `credential_ref` do agente (variável de ambiente) > chave guardada > variável padrão (`OPENROUTER_API_KEY`…).",
         "security": [
           {
             "ApiKey": []
@@ -6759,7 +6975,7 @@
               "type": "string",
               "title": "Provider"
             },
-            "description": "`anthropic`, `openrouter`, `9router` ou `local`"
+            "description": "`anthropic`, `openai`, `gemini`, `openrouter`, `9router`, `custom` ou `local`"
           },
           {
             "name": "authorization",
@@ -6834,6 +7050,423 @@
         ]
       }
     },
+    "/v1/agents/{agent_id}/simulations": {
+      "post": {
+        "tags": [
+          "Simulador"
+        ],
+        "summary": "Abre uma conversa de teste",
+        "description": "Conversa no canal de **simulação**: mesmo motor das conversas reais, sem WhatsApp, sem webhooks e sem esperas. Use um contato já sincronizado (`external_id` ou `phone`) ou nenhum (número desconhecido). Com `real_tools`, as ferramentas `host` são chamadas de verdade com `simulation: true` no envelope (o seu sistema não deve executar escritas); sem, são simuladas. Abrir de novo para o mesmo contato apaga a simulação anterior.",
+        "operationId": "simulations_start",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Agent Id"
+            },
+            "description": "Id do agente (UUID)"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimStartIn"
+              },
+              "example": {
+                "external_id": "lead-42",
+                "real_tools": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "conversation_id": {
+                      "title": "Conversation Id",
+                      "type": "string"
+                    },
+                    "agent_id": {
+                      "title": "Agent Id",
+                      "type": "string"
+                    },
+                    "real_tools": {
+                      "title": "Real Tools",
+                      "type": "boolean"
+                    },
+                    "contact": {
+                      "$ref": "#/components/schemas/SimContact"
+                    }
+                  },
+                  "required": [
+                    "conversation_id",
+                    "agent_id",
+                    "real_tools",
+                    "contact"
+                  ],
+                  "title": "SimOut",
+                  "type": "object"
+                },
+                "example": {
+                  "conversation_id": "5b0c9e7a-0f0e-4c63-9a41-0d3f1e2a7c55",
+                  "agent_id": "42236fe1-9e3d-41aa-aa0f-5d6076a12b16",
+                  "real_tools": true,
+                  "contact": {
+                    "external_id": "lead-42",
+                    "name": "Maria Souza",
+                    "phone": "+5511988887777"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave de API ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Chave de API inválida"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agente ou contato não encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Agente ou contato não encontrado"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Dados inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "label": "curl",
+            "source": "curl -X POST \"$WA/v1/agents/$AGENT_ID/simulations\" \\\n  -H \"Authorization: Bearer $KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"external_id\": \"lead-42\", \"real_tools\": true}'"
+          }
+        ]
+      }
+    },
+    "/v1/simulations/{conversation_id}/messages": {
+      "post": {
+        "tags": [
+          "Simulador"
+        ],
+        "summary": "Manda uma mensagem na simulação",
+        "description": "Responde na hora com o que o agente mandou neste turno. O agente **lembra** das mensagens anteriores da simulação, como numa conversa real.",
+        "operationId": "simulations_message",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            },
+            "description": "Id da conversa (UUID)"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimMessageIn"
+              },
+              "example": {
+                "text": "meu pix não caiu"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "conversation_id": {
+                      "title": "Conversation Id",
+                      "type": "string"
+                    },
+                    "mode": {
+                      "description": "`bot` ou `human` (depois de transferir, o agente não responde mais nesta simulação)",
+                      "title": "Mode",
+                      "type": "string"
+                    },
+                    "handoff_reason": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "title": "Handoff Reason"
+                    },
+                    "replies": {
+                      "description": "Mensagens que o agente enviou neste turno (balões), em ordem",
+                      "items": {
+                        "type": "string"
+                      },
+                      "title": "Replies",
+                      "type": "array"
+                    },
+                    "tool_calls": {
+                      "items": {
+                        "$ref": "#/components/schemas/SimToolCall"
+                      },
+                      "title": "Tool Calls",
+                      "type": "array"
+                    },
+                    "status": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Resultado do turno (`ok`, `flow`, `handoff`, `error`…) ou null se a IA não rodou",
+                      "title": "Status"
+                    }
+                  },
+                  "required": [
+                    "conversation_id",
+                    "mode",
+                    "handoff_reason",
+                    "replies",
+                    "tool_calls",
+                    "status"
+                  ],
+                  "title": "SimTurnOut",
+                  "type": "object"
+                },
+                "example": {
+                  "conversation_id": "5b0c9e7a-0f0e-4c63-9a41-0d3f1e2a7c55",
+                  "mode": "bot",
+                  "handoff_reason": null,
+                  "replies": [
+                    "Entendi, Maria.",
+                    "Qual é o ID da transação?"
+                  ],
+                  "tool_calls": [],
+                  "status": "ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave de API ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Chave de API inválida"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Simulação não encontrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Simulação não encontrada"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Dados inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "label": "curl",
+            "source": "curl -X POST \"$WA/v1/simulations/$CONVERSATION_ID/messages\" \\\n  -H \"Authorization: Bearer $KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"text\": \"meu pix não caiu\"}'"
+          }
+        ]
+      }
+    },
+    "/v1/simulations/{conversation_id}": {
+      "delete": {
+        "tags": [
+          "Simulador"
+        ],
+        "summary": "Apaga a simulação",
+        "operationId": "simulations_delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            },
+            "description": "Id da conversa (UUID)"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Sem conteúdo (feito)."
+          },
+          "401": {
+            "description": "Chave de API ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Chave de API inválida"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Não encontrado (ou pertence a outro workspace)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Recurso não encontrado"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Dados inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "description": "Apaga a conversa de teste (e o contato de teste, se foi criado por ela).",
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "label": "curl",
+            "source": "curl -X DELETE \"$WA/v1/simulations/$CONVERSATION_ID\" \\\n  -H \"Authorization: Bearer $KEY\""
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Saúde do serviço",
@@ -6895,8 +7528,11 @@
             "type": "string",
             "enum": [
               "anthropic",
+              "openai",
+              "gemini",
               "openrouter",
               "9router",
+              "custom",
               "local",
               "fake"
             ],
@@ -6955,6 +7591,11 @@
               }
             ],
             "title": "Handoff Message"
+          },
+          "use_profile_name": {
+            "type": "boolean",
+            "title": "Use Profile Name",
+            "default": true
           },
           "temperature": {
             "type": "number",
@@ -7063,8 +7704,11 @@
                 "type": "string",
                 "enum": [
                   "anthropic",
+                  "openai",
+                  "gemini",
                   "openrouter",
                   "9router",
+                  "custom",
                   "local",
                   "fake"
                 ]
@@ -7145,6 +7789,17 @@
               }
             ],
             "title": "Handoff Message"
+          },
+          "use_profile_name": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Use Profile Name"
           },
           "temperature": {
             "anyOf": [
@@ -7698,6 +8353,45 @@
         ],
         "title": "KnowledgeUpsert"
       },
+      "MediaIn": {
+        "properties": {
+          "base64": {
+            "type": "string",
+            "maxLength": 23000000,
+            "title": "Base64",
+            "description": "Arquivo em base64 (até 16 MB)"
+          },
+          "mime": {
+            "type": "string",
+            "maxLength": 100,
+            "title": "Mime",
+            "description": "Ex.: image/jpeg, application/pdf, audio/ogg"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "ptt": {
+            "type": "boolean",
+            "title": "Ptt",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "base64",
+          "mime"
+        ],
+        "title": "MediaIn"
+      },
       "MessageIn": {
         "properties": {
           "channel_id": {
@@ -7712,15 +8406,25 @@
           "text": {
             "type": "string",
             "maxLength": 4000,
-            "minLength": 1,
-            "title": "Text"
+            "title": "Text",
+            "description": "Texto (ou legenda do arquivo)",
+            "default": ""
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
           "channel_id",
-          "to",
-          "text"
+          "to"
         ],
         "title": "MessageIn"
       },
@@ -7767,7 +8471,7 @@
               }
             ],
             "title": "Base Url",
-            "description": "Endereço (9router/local). Opcional nos demais."
+            "description": "Endereço (9router, personalizado, local). Opcional nos demais."
           },
           "clear_credential": {
             "type": "boolean",
@@ -7792,6 +8496,72 @@
           "query"
         ],
         "title": "SearchIn"
+      },
+      "SimMessageIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "SimMessageIn"
+      },
+      "SimStartIn": {
+        "properties": {
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id",
+            "description": "Contato já sincronizado (id no seu sistema)"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone",
+            "description": "Ou o telefone de um contato existente"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Nome do contato de teste (número desconhecido)"
+          },
+          "real_tools": {
+            "type": "boolean",
+            "title": "Real Tools",
+            "description": "Chama as ferramentas de verdade, com `simulation: true` no envelope",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "SimStartIn"
       },
       "TestIn": {
         "properties": {
@@ -7866,6 +8636,19 @@
             "type": "boolean",
             "title": "Enabled",
             "default": true
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
           }
         },
         "type": "object",
@@ -7928,6 +8711,19 @@
             },
             "type": "array",
             "title": "Events"
+          },
+          "secret": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200,
+                "minLength": 32
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret"
           }
         },
         "type": "object",
@@ -8137,6 +8933,59 @@
         "title": "ConversationOut",
         "type": "object"
       },
+      "MediaMeta": {
+        "properties": {
+          "id": {
+            "description": "Id do arquivo (igual ao id da mensagem): baixe em `GET /v1/media/{id}`",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "audio",
+              "video",
+              "document"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "mime": {
+            "title": "Mime",
+            "type": "string"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "size": {
+            "description": "Bytes",
+            "title": "Size",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "mime",
+          "filename",
+          "size",
+          "sha256"
+        ],
+        "title": "MediaMeta",
+        "type": "object"
+      },
       "MessageOut": {
         "properties": {
           "id": {
@@ -8153,8 +9002,21 @@
             "type": "string"
           },
           "text": {
+            "description": "Texto. Com arquivo: a legenda ou um aviso como `[A pessoa enviou uma imagem…]`",
             "title": "Text",
             "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Arquivo da mensagem (comprovante, áudio, PDF)"
           },
           "status": {
             "enum": [
@@ -8780,8 +9642,11 @@
           "provider": {
             "enum": [
               "anthropic",
+              "openai",
+              "gemini",
               "openrouter",
               "9router",
+              "custom",
               "local"
             ],
             "title": "Provider",
@@ -8821,6 +9686,68 @@
           "base_url"
         ],
         "title": "ProviderKeyOut",
+        "type": "object"
+      },
+      "SimContact": {
+        "properties": {
+          "external_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          }
+        },
+        "required": [
+          "external_id",
+          "name",
+          "phone"
+        ],
+        "title": "SimContact",
+        "type": "object"
+      },
+      "SimToolCall": {
+        "properties": {
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "status"
+        ],
+        "title": "SimToolCall",
         "type": "object"
       },
       "ContactRef": {
@@ -8906,6 +9833,18 @@
             "title": "Text",
             "type": "string"
           },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Arquivo recebido: baixe em `GET /v1/media/{id}`"
+          },
           "contact": {
             "$ref": "#/components/schemas/ContactRef"
           }
@@ -8939,6 +9878,18 @@
             "description": "O que **você** deve enviar ao cliente (canal `external`)",
             "title": "Text",
             "type": "string"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaMeta"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Arquivo a enviar (baixe em `GET /v1/media/{id}`)"
           },
           "sender": {
             "title": "Sender",
@@ -9151,6 +10102,35 @@
         ],
         "title": "ToolActor",
         "type": "object"
+      },
+      "ToolDeliver": {
+        "properties": {
+          "text": {
+            "description": "Enviado ao cliente como está (ex.: \"Envie seus documentos por este link: https://…\")",
+            "maxLength": 1000,
+            "title": "Text",
+            "type": "string"
+          },
+          "redacted": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "O que fica no histórico e na IA no lugar do texto",
+            "title": "Redacted"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "ToolDeliver",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -9192,6 +10172,10 @@
       "description": "Roteiros em blocos que rodam antes da IA."
     },
     {
+      "name": "Simulador",
+      "description": "Conversas de teste por API, com memória entre as mensagens, sem WhatsApp."
+    },
+    {
       "name": "Ferramentas",
       "description": "Ações que a IA pode pedir ao seu sistema (`host`) ou direto ao CRM (`http`)."
     },
@@ -9201,7 +10185,7 @@
     },
     {
       "name": "Chaves de IA",
-      "description": "Chave do provedor de IA (Claude, OpenRouter, 9router, local), guardada uma vez por provedor."
+      "description": "Chave do provedor de IA (Claude, ChatGPT, Gemini, OpenRouter, 9router, personalizado compatível com OpenAI, local), guardada uma vez por provedor."
     },
     {
       "name": "Aprovações",
@@ -9857,7 +10841,7 @@
         ],
         "operationId": "webhook_tool_call",
         "summary": "Chamada de uma ferramenta `host` (WA-agent → seu sistema)",
-        "description": "Quando a IA pede uma ferramenta `kind: \"host\"`, o WA-agent chama a `url` cadastrada, assinado com o **`secret` da ferramenta**. `arguments` já foram validados pelo `input_schema`. **`actor` é quem o WA-agent identificou; o modelo não o controla**: aplique o seu controle de acesso a partir dele. Responda `{\"status\":\"ok\",\"data\":{…}}` com **só o necessário**: o modelo lê tudo. Erros (HTTP ≥ 400 ou corpo inválido) viram uma mensagem genérica para o modelo (o corpo do erro não é repassado).",
+        "description": "Quando a IA pede uma ferramenta `kind: \"host\"`, o WA-agent chama a `url` cadastrada, assinado com o **`secret` da ferramenta**. `arguments` já foram validados pelo `input_schema`. **`actor` é quem o WA-agent identificou; o modelo não o controla**: aplique o seu controle de acesso a partir dele. Responda `{\"status\":\"ok\",\"data\":{…}}` com **só o necessário**: o modelo lê tudo. Erros (HTTP ≥ 400 ou corpo inválido) viram uma mensagem genérica para o modelo (o corpo do erro não é repassado). Para entregar algo que o modelo **não** pode ver (ex.: link com token), devolva `deliver: {text, redacted}`: o WA-agent envia `text` ao cliente no chat e guarda/mostra à IA só `redacted`.",
         "parameters": [
           {
             "name": "X-WA-Signature",
@@ -9896,6 +10880,19 @@
                   },
                   "actor": {
                     "$ref": "#/components/schemas/ToolActor"
+                  },
+                  "simulation": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "default": null,
+                    "description": "`true` em testes do simulador com ferramentas reais: **não execute escritas**",
+                    "title": "Simulation"
                   }
                 },
                 "required": [
@@ -9963,6 +10960,18 @@
                       ],
                       "default": null,
                       "title": "Message"
+                    },
+                    "deliver": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/components/schemas/ToolDeliver"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null,
+                      "description": "Opcional: texto que o WA-agent envia ao cliente direto no chat, sem passar pelo modelo (ex.: link com token). O histórico e a IA veem só `redacted`."
                     }
                   },
                   "required": [

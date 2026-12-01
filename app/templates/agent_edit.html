@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ a.name }} · WA-agent{% endblock %}
+{% block title %}{{ a.name }} · Hidrachat{% endblock %}
 {% block content %}
 <p><a href="/agents">← Agentes</a> · <a href="/agents/{{ a.id }}/knowledge">Conhecimento</a> · <a href="/agents/{{ a.id }}/decisions">Ver decisões</a></p>
 <h1>{{ a.name }} {% include "_agent_toggle.html" %}</h1>
@@ -23,14 +23,14 @@
     <div class="grid2">
       <label>Provedor
         <select name="provider">
-          {% for p, t in [('anthropic','Claude (Anthropic)'),('openrouter','OpenRouter'),('9router','9router (endereço próprio)'),('local','Modelo local (OpenAI-compatível)'),('fake','Teste (sem IA)')] %}
+          {% for p, t in [('anthropic','Claude (Anthropic)'),('openai','ChatGPT (OpenAI)'),('gemini','Gemini (Google)'),('openrouter','OpenRouter'),('9router','9router (endereço próprio)'),('custom','Personalizado (compatível com OpenAI)'),('local','Modelo local (OpenAI-compatível)'),('fake','Teste (sem IA)')] %}
           <option value="{{ p }}" {{ 'selected' if a.provider == p }}>{{ t }}</option>{% endfor %}
         </select></label>
       <label>Modelo <input name="model" value="{{ a.model }}" maxlength="80" placeholder="claude-sonnet-5-5 · openai/gpt-4o-mini · oc/deepseek-v4.1-flash-free"></label>
       <label>Temperatura (0 a 1) <input name="temperature" type="number" step="0.1" min="0" max="1" value="{{ a.temperature }}"></label>
       <label>Máx. de tokens da resposta <input name="max_tokens" type="number" min="64" max="4096" value="{{ a.max_tokens }}"></label>
     </div>
-    {% set pk = (pkeys | selectattr('provider', 'equalto', a.provider) | list | first) if a.provider in ('anthropic','openrouter','9router','local') else None %}
+    {% set pk = (pkeys | selectattr('provider', 'equalto', a.provider) | list | first) if a.provider in ('anthropic','openai','gemini','openrouter','9router','custom','local') else None %}
     {% if pk %}<p>{% if pk.has_key %}<span class="badge connected">Chave de {{ pk.label }} guardada</span>{% elif a.provider == 'local' %}<span class="badge">Sem chave (modelo local não precisa)</span>{% else %}<span class="badge logged_out">Falta a chave de {{ pk.label }}</span> — cole acima, em <em>Chaves de IA</em>.{% endif %}</p>{% endif %}
     <details><summary>Avançado: usar variável de ambiente ou outro endereço só neste agente</summary>
       <div class="grid2">

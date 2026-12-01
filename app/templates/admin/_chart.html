@@ -1,0 +1,8 @@
+<div class="bars" role="img" aria-label="Custo por dia">
+  {% for d in series %}
+  <div class="bar" title="{{ d.label }} · {{ d.cost|usd }} · {{ d.tokens|num }} tokens · {{ d.runs|num }} turnos">
+    <span style="height: {{ (d.cost / peak * 100) | round(1) if d.cost else 0 }}%"></span>
+  </div>
+  {% endfor %}
+</div>
+<div class="bars-axis"><span>{{ series[0].label }}</span><span>{{ series[-1].label }}</span></div>

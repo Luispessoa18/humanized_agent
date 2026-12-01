@@ -33,7 +33,7 @@ export function phoneOf(key) {
 }
 
 /**
- * Texto legível da mensagem. Mídia sem legenda vira um marcador (o arquivo não é baixado).
+ * Texto legível da mensagem. Mídia sem legenda vira um marcador (o arquivo vai em `media`).
  * @param {Record<string, any> | null | undefined} message
  * @returns {string | null} `null` = não é mensagem de conversa (reação, protocolo…)
  */
@@ -66,6 +66,7 @@ export function inboundEvent(msg) {
   const text = textOf(msg.message);
   if (text === null || !key.id) return null;
   const ts = Number(msg.messageTimestamp ?? 0);
+  const media = mediaOf(msg.message);
   return {
     type: 'message',
     messageId: String(key.id),
@@ -73,6 +74,7 @@ export function inboundEvent(msg) {
     phone: phoneOf(key),
     pushName: typeof msg.pushName === 'string' ? msg.pushName : null,
     text: text.slice(0, 4000),
+    ...(media ? { media } : {}),
     timestamp: new Date((ts > 0 ? ts : Date.now() / 1000) * 1000).toISOString(),
   };
 }
@@ -100,4 +102,66 @@ export function jidFor(to) {
   const digits = to.replace(/\D/g, '');
   if (digits.length < 8) throw new Error('destino inválido');
   return `${digits}@s.whatsapp.net`;
+}
+
+/** Tamanho máximo de mídia que o sidecar baixa/envia (igual ao gateway-ops). */
+export const MEDIA_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * Mídia da mensagem (imagem, vídeo, áudio, documento, figurinha) — só os metadados; o arquivo é
+ * baixado pelo servidor com `downloadMediaMessage`.
+ * @param {Record<string, any> | null | undefined} message
+ * @returns {{ kind: 'image'|'video'|'audio'|'document'|'sticker'; mime: string; filename: string | null; size: number | null } | null}
+ */
+export function mediaOf(message) {
+  if (!message) return null;
+  const m = message.ephemeralMessage?.message ?? message.viewOnceMessage?.message ?? message;
+  /** @type {[string, 'image'|'video'|'audio'|'document'|'sticker'][]} */
+  const kinds = [
+    ['imageMessage', 'image'],
+    ['videoMessage', 'video'],
+    ['audioMessage', 'audio'],
+    ['documentMessage', 'document'],
+    ['documentWithCaptionMessage', 'document'],
+    ['stickerMessage', 'sticker'],
+  ];
+  for (const [field, kind] of kinds) {
+    const node =
+      field === 'documentWithCaptionMessage'
+        ? m.documentWithCaptionMessage?.message?.documentMessage
+        : m[field];
+    if (!node) continue;
+    const mime = String(node.mimetype ?? '').split(';')[0]?.trim() || 'application/octet-stream';
+    const size = Number(node.fileLength ?? 0);
+    return {
+      kind,
+      mime,
+      filename: typeof node.fileName === 'string' ? node.fileName.slice(0, 200) : null,
+      size: Number.isFinite(size) && size > 0 ? size : null,
+    };
+  }
+  return null;
+}
+
+/**
+ * Conteúdo do `sendMessage` do Baileys para um arquivo.
+ * @param {{ mime: string; filename?: string; caption?: string; ptt?: boolean }} media
+ * @param {Buffer} data
+ */
+export function mediaContent(media, data) {
+  const mime = String(media.mime || 'application/octet-stream');
+  const caption = media.caption ? String(media.caption).slice(0, 1024) : undefined;
+  if (mime.startsWith('image/')) return { image: data, ...(caption ? { caption } : {}) };
+  if (mime.startsWith('video/')) return { video: data, ...(caption ? { caption } : {}) };
+  if (mime.startsWith('audio/')) {
+    return media.ptt
+      ? { audio: data, mimetype: 'audio/ogg; codecs=opus', ptt: true }
+      : { audio: data, mimetype: mime };
+  }
+  return {
+    document: data,
+    mimetype: mime,
+    fileName: String(media.filename || 'arquivo').slice(0, 200),
+    ...(caption ? { caption } : {}),
+  };
 }

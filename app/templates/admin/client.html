@@ -1,0 +1,59 @@
+{% extends "admin/base.html" %}
+{% block title %}{{ ws.name }}{% endblock %}
+{% block content %}
+<p><a href="/admin/clientes">← Clientes</a></p>
+<div class="pagehead">
+  <h1>{{ ws.name }} {% if ws.active %}<span class="badge connected">ativo</span>{% else %}<span class="badge logged_out">suspenso</span>{% endif %}</h1>
+  {% include "admin/_period.html" %}
+</div>
+<p class="muted">Id <code>{{ ws.id }}</code>{% if ws.external_ref %} · referência <code>{{ ws.external_ref }}</code>{% endif %} · desde {{ ws.created_at|localtime('%d/%m/%Y') }}</p>
+<div class="kpis">
+  <div class="kpi"><small>Custo estimado</small><strong>{{ t.cost_usd|usd }}</strong></div>
+  <div class="kpi"><small>Tokens</small><strong>{{ (t.input_tokens + t.output_tokens)|num }}</strong><em>{{ t.input_tokens|num }} entrada · {{ t.output_tokens|num }} saída</em></div>
+  <div class="kpi"><small>Respostas da IA</small><strong>{{ t.runs|num }}</strong><em>{{ t.handoffs|num }} para humano · {{ t.errors|num }} com erro</em></div>
+</div>
+<div class="card"><h2>Custo por dia</h2>{% include "admin/_chart.html" %}</div>
+<div class="card">
+  <h2>Agentes</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Agente</th><th>Modelo usado</th><th class="n">Respostas</th><th class="n">Tokens entrada</th><th class="n">Tokens saída</th><th class="n">Custo</th></tr></thead>
+    <tbody>
+    {% for r in rows|sort(attribute='cost_usd', reverse=True) %}
+    <tr><td>{{ r.agent }}</td><td><code>{{ r.model }}</code></td><td class="n">{{ r.runs|num }}</td>
+      <td class="n">{{ r.input_tokens|num }}</td><td class="n">{{ r.output_tokens|num }}</td><td class="n">{{ r.cost_usd|usd }}</td></tr>
+    {% else %}<tr><td colspan="6" class="muted">Sem respostas da IA no período.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="muted small">Cadastrados: {% for a in agents %}{{ a.name }} ({{ 'ligado' if a.enabled else 'desligado' }}, {{ a.provider }}/{{ a.model }}){% if not loop.last %} · {% endif %}{% else %}nenhum{% endfor %}.
+    Canais: {% for c in channels %}{{ c.name }} ({{ c.kind }}, {{ c.status }}){% if not loop.last %} · {% endif %}{% else %}nenhum{% endfor %}.</p>
+</div>
+<div class="card">
+  <h2>Chaves de API</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Nome</th><th>Prefixo</th><th>Criada</th><th>Último uso</th><th></th></tr></thead>
+    <tbody>
+    {% for k in keys %}
+    <tr><td>{{ k.name }}</td><td><code>{{ k.prefix }}…</code></td><td>{{ k.created_at|localtime }}</td>
+      <td>{{ k.last_used_at|localtime if k.last_used_at else '—' }}</td>
+      <td>{% if k.revoked_at %}<span class="muted">revogada</span>{% else %}
+        <button class="link danger-text" hx-post="/admin/clientes/{{ ws.id }}/chaves/{{ k.id }}/revogar" hx-confirm="Revogar a chave {{ k.prefix }}…? Quem usa essa chave para de funcionar na hora.">Revogar</button>{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <form class="row" hx-post="/admin/clientes/{{ ws.id }}/chaves" hx-target="#keynote">
+    <input name="name" placeholder="Nome da chave (ex.: portal produção)" maxlength="120"><button>Gerar chave</button>
+  </form>
+  <div id="keynote"></div>
+</div>
+<div class="card">
+  <h2>Últimas requisições</h2>
+  {% include "admin/_req_table.html" %}
+  <p><a href="/admin/requisicoes?ws={{ ws.id }}">Ver todas</a></p>
+</div>
+<div class="card">
+  <h2>{{ 'Suspender' if ws.active else 'Reativar' }} cliente</h2>
+  <p class="muted">{% if ws.active %}Suspenso, as chaves dele recebem 403 e a IA para de responder nas conversas dele. Nada é apagado.{% else %}Volta a aceitar as chaves e a IA volta a responder.{% endif %}</p>
+  <button class="{{ 'danger' if ws.active }}" hx-post="/admin/clientes/{{ ws.id }}/status"
+    hx-confirm="{{ 'Suspender' if ws.active else 'Reativar' }} {{ ws.name }}?">{{ 'Suspender' if ws.active else 'Reativar' }}</button>
+</div>
+{% endblock %}

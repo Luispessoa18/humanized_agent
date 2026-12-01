@@ -12,18 +12,29 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { mkdir, readdir, readFile, rm } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   jidNormalizedUser,
   useMultiFileAuthState,
 } from 'baileys';
 import pino from 'pino';
 import QRCode from 'qrcode';
-import { inboundEvent, jidFor, statusEvent } from './messages.js';
+import {
+  MEDIA_MAX_BYTES,
+  inboundEvent,
+  jidFor,
+  mediaContent,
+  statusEvent,
+} from './messages.js';
 
 const PORT = Number(process.env.PORT ?? 3010);
+// Só o servidor do WA-agent fala com o sidecar: por padrão, nada de porta pública.
+const HOST = process.env.HOST ?? '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR ?? '/data/sessions';
 const SECRET = process.env.WA_SIDECAR_SECRET ?? '';
 const API_URL = (process.env.WA_AGENT_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -32,7 +43,7 @@ const WEBHOOK_PATH = '/internal/channel-events';
 const log = pino({
   level: process.env.LOG_LEVEL ?? 'info',
   // Nunca registrar conteúdo de mensagem, QR nem credenciais.
-  redact: ['qr', 'text', 'creds', '*.qr', '*.text'],
+  redact: ['qr', 'text', 'creds', '*.qr', '*.text', 'media.data', '*.media.data', 'media.base64'],
 });
 if (SECRET.length < 32) {
   log.fatal('WA_SIDECAR_SECRET precisa ter ao menos 32 caracteres');
@@ -131,10 +142,23 @@ async function start(id) {
   return s;
 }
 
+/**
+ * Versão do WhatsApp Web anunciada na conexão. A que vem embutida no Baileys envelhece e o
+ * WhatsApp passa a recusar o pareamento com 405 (sem QR): pega a versão viva do web.whatsapp.com
+ * e, se falhar, a lista do Baileys.
+ * @returns {Promise<[number, number, number] | undefined>}
+ */
+async function waWebVersion() {
+  const live = await fetchLatestWaWebVersion({}).catch(() => null);
+  if (live?.isLatest) return live.version;
+  const listed = await fetchLatestBaileysVersion().catch(() => null);
+  return listed?.isLatest ? listed.version : undefined;
+}
+
 /** @param {Session} s */
 async function open(s) {
   const { state, saveCreds } = await useMultiFileAuthState(dirOf(s.id));
-  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  const version = await waWebVersion();
   const sock = makeWASocket({
     auth: state,
     ...(version ? { version } : {}),
@@ -175,7 +199,8 @@ async function open(s) {
         void connectionEvent(s);
         return;
       }
-      if (!state.creds.registered && code !== DisconnectReason.restartRequired) {
+      // `registered` só vira true no pareamento por código; quem leu o QR tem `creds.me`.
+      if (!state.creds.me && code !== DisconnectReason.restartRequired) {
         // QR expirou sem leitura: para (o atendente clica em "Conectar" de novo).
         Object.assign(s, { status: 'disconnected', qr: null });
         void connectionEvent(s);
@@ -209,6 +234,17 @@ async function open(s) {
             if (digits && digits.length >= 8) ev.phone = `+${digits}`;
           } catch (err) {
             log.warn({ session: s.id, err: String(err) }, 'falha ao resolver LID');
+          }
+        }
+        // Mídia (comprovante, áudio, PDF): baixa e vai junto do evento, em base64.
+        if (ev.media && (ev.media.size ?? 0) <= MEDIA_MAX_BYTES) {
+          try {
+            const buf = /** @type {Buffer} */ (await downloadMediaMessage(m, 'buffer', {}));
+            if (buf.length <= MEDIA_MAX_BYTES) {
+              Object.assign(ev.media, { size: buf.length, data: buf.toString('base64') });
+            }
+          } catch (err) {
+            log.warn({ session: s.id, err: String(err) }, 'falha ao baixar mídia');
           }
         }
         await notify(s, ev);
@@ -273,17 +309,41 @@ function authorized(req) {
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-/** @param {http.IncomingMessage} req @returns {Promise<any>} */
-async function readJson(req) {
+/**
+ * @param {http.IncomingMessage} req
+ * @param {number} [limit] bytes (envio de arquivo aceita a mídia em base64)
+ * @returns {Promise<any>}
+ */
+async function readJson(req, limit = 64 * 1024) {
   let size = 0;
   /** @type {Buffer[]} */
   const chunks = [];
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 64 * 1024) throw Object.assign(new Error('corpo muito grande'), { status: 413 });
+    if (size > limit) throw Object.assign(new Error('corpo muito grande'), { status: 413 });
     chunks.push(chunk);
   }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+}
+
+/**
+ * Converte áudio (webm/mp3/m4a) para ogg/opus com o ffmpeg do sistema.
+ * @param {Buffer} input
+ * @returns {Promise<Buffer>}
+ */
+function toOggOpus(input) {
+  return new Promise((resolve, reject) => {
+    const ff = spawn('ffmpeg', ['-loglevel', 'error', '-i', 'pipe:0', '-c:a', 'libopus', '-b:a', '32k', '-f', 'ogg', 'pipe:1']);
+    /** @type {Buffer[]} */
+    const out = [];
+    ff.stdout.on('data', (c) => out.push(c));
+    ff.on('error', reject);
+    ff.on('close', (code) =>
+      code === 0 ? resolve(Buffer.concat(out)) : reject(new Error(`ffmpeg saiu com ${String(code)}`)),
+    );
+    ff.stdin.on('error', () => undefined);
+    ff.stdin.end(input);
+  });
 }
 
 /** @param {http.ServerResponse} res @param {number} status @param {unknown} body */
@@ -317,10 +377,23 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && action === 'send') {
       const s = sessions.get(id);
       if (!s?.sock || s.status !== 'connected') return send(res, 409, { error: 'not_connected' });
-      const body = await readJson(req);
+      const body = await readJson(req, Math.ceil(MEDIA_MAX_BYTES * 1.4) + 64 * 1024);
+      const jid = jidFor(String(body.to ?? ''));
+      if (body.media && typeof body.media === 'object') {
+        let data = Buffer.from(String(body.media.base64 ?? ''), 'base64');
+        if (data.length === 0 || data.length > MEDIA_MAX_BYTES) {
+          return send(res, 400, { error: 'media' });
+        }
+        // Mensagem de voz do WhatsApp é ogg/opus; o navegador grava webm.
+        if (body.media.ptt && !String(body.media.mime ?? '').includes('ogg')) {
+          data = await toOggOpus(data);
+        }
+        const sent = await s.sock.sendMessage(jid, mediaContent(body.media, data));
+        return send(res, 200, { messageId: sent?.key?.id ?? null });
+      }
       const text = String(body.text ?? '');
       if (!text || text.length > 4096) return send(res, 400, { error: 'text' });
-      const sent = await s.sock.sendMessage(jidFor(String(body.to ?? '')), { text });
+      const sent = await s.sock.sendMessage(jid, { text });
       return send(res, 200, { messageId: sent?.key?.id ?? null });
     }
     if (req.method === 'POST' && action === 'presence') {
@@ -346,7 +419,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 await restore();
-server.listen(PORT, () => log.info({ port: PORT }, 'whatsapp-sessions no ar'));
+server.listen(PORT, HOST, () => log.info({ port: PORT, host: HOST }, 'whatsapp-sessions no ar'));
 
 const shutdown = () => {
   for (const s of sessions.values()) {

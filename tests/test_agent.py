@@ -276,6 +276,22 @@ def test_tool_registration_validation(client):
     assert client.get("/v1/tools", headers=key).json()[0]["name"] == "find_order"
 
 
+def test_host_defined_secret_for_tool_and_webhook(client):
+    from app.models import Tool, WebhookEndpoint
+
+    h, key = keyhdr(client)
+    mine = "s" * 40
+    base = {"description": "x", "url": "http://host.local/x", "input_schema": {"type": "object"}}
+    r = client.put("/v1/tools/meu", headers=key, json={**base, "secret": mine})
+    assert r.status_code == 200 and "secret" not in r.json()
+    assert client.put("/v1/tools/meu", headers=key, json={**base, "secret": "curto"}).status_code == 422
+    w = client.post("/v1/webhooks", headers=key, json={"url": "http://host.local/h", "secret": mine})
+    assert w.status_code == 201 and "secret" not in w.json()
+    with client.app.state.session_factory() as db:
+        assert db.query(Tool).filter_by(name="meu").one().secret == mine
+        assert db.query(WebhookEndpoint).one().secret == mine
+
+
 def test_tool_call_is_signed_and_actor_comes_from_db_not_model(client, sidecar):
     h, key = keyhdr(client)
     tool = register_tool(client, key)
@@ -502,3 +518,34 @@ def test_upgrade_schema_adds_missing_columns():
         c.execute(text("INSERT INTO conversations (id, workspace_id) VALUES ('1','w')"))
         assert c.execute(text("SELECT mode FROM conversations")).scalar() == "bot"
     assert upgrade_schema(e, Base.metadata) == []  # idempotente
+
+
+def test_host_deliver_goes_to_chat_but_never_to_model(client, sidecar):
+    """`deliver`: o link com token sai no WhatsApp, mas o histórico e a IA só veem a versão sem token."""
+    h, key = keyhdr(client)
+    register_tool(client, key)
+    link = "Envie seus documentos por este link: https://portal.local/p/onboarding/SEGREDO123"
+    env = setup(client, sidecar, script=[use("find_order", {"order": "1"}), say("Te mandei o link aí em cima!")],
+                handler=lambda r: httpx.Response(200, json={"status": "ok", "data": {"sent": True},
+                                                            "deliver": {"text": link, "redacted": "[link do cadastro enviado]"}}))
+    inbound(client, env)
+    env.engine.process_due(later())
+    texts = [t for _, _, t in sidecar.sent]
+    assert texts[0] == link and "Te mandei o link aí em cima!" in texts[1:]
+    tool_result = json.dumps(env.fake.seen[1]["messages"][-1], ensure_ascii=False)
+    assert "SEGREDO123" not in tool_result and "enviada ao cliente" in tool_result
+    with env.sf() as db:
+        stored = [m.text for m in db.scalars(select(Message).where(Message.direction == "out"))]
+        runs = json.dumps([r.trace for r in db.scalars(select(AgentRun))], ensure_ascii=False)
+    assert "[link do cadastro enviado]" in stored and not any("SEGREDO123" in t for t in stored)
+    assert "SEGREDO123" not in runs
+
+
+def test_host_deliver_ignored_when_tool_fails(client, sidecar):
+    h, key = keyhdr(client)
+    register_tool(client, key)
+    env = setup(client, sidecar, script=[use("find_order", {"order": "1"}), say("Não deu.")],
+                handler=lambda r: httpx.Response(200, json={"status": "denied", "deliver": {"text": "https://x/SEGREDO"}}))
+    inbound(client, env)
+    env.engine.process_due(later())
+    assert not any("SEGREDO" in t for _, _, t in sidecar.sent)

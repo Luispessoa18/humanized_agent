@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Conversas · WA-agent{% endblock %}
+{% block title %}Conversas · Hidrachat{% endblock %}
 {% block content %}
 <div class="inbox">
   <aside id="convs" hx-get="/inbox/list{% if conv %}?current={{ conv.id }}{% endif %}" hx-trigger="every 5s" hx-swap="innerHTML">

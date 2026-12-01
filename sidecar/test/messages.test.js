@@ -50,3 +50,44 @@ test('destino: telefone vira JID; JID passa direto', () => {
   assert.equal(jidFor('123@lid'), '123@lid');
   assert.throws(() => jidFor('123'));
 });
+
+test('mídia: metadados da imagem e do documento com legenda', async () => {
+  const { mediaOf, inboundEvent } = await import('../src/messages.js');
+  assert.deepEqual(mediaOf({ imageMessage: { mimetype: 'image/jpeg', fileLength: 1234, caption: 'pix' } }), {
+    kind: 'image',
+    mime: 'image/jpeg',
+    filename: null,
+    size: 1234,
+  });
+  assert.deepEqual(
+    mediaOf({
+      documentWithCaptionMessage: {
+        message: { documentMessage: { mimetype: 'application/pdf', fileName: 'comprovante.pdf' } },
+      },
+    }),
+    { kind: 'document', mime: 'application/pdf', filename: 'comprovante.pdf', size: null },
+  );
+  assert.equal(mediaOf({ conversation: 'oi' }), null);
+  const ev = inboundEvent({
+    key: { id: 'A1', remoteJid: '5511988887777@s.whatsapp.net' },
+    message: { audioMessage: { mimetype: 'audio/ogg; codecs=opus', ptt: true } },
+  });
+  assert.equal(ev?.text, '[áudio]');
+  assert.equal(ev?.media?.mime, 'audio/ogg');
+});
+
+test('mídia: conteúdo do envio por tipo (voz vira ptt ogg/opus)', async () => {
+  const { mediaContent } = await import('../src/messages.js');
+  const buf = Buffer.from('x');
+  assert.deepEqual(mediaContent({ mime: 'image/png', caption: 'segue' }, buf), { image: buf, caption: 'segue' });
+  assert.deepEqual(mediaContent({ mime: 'audio/webm', ptt: true }, buf), {
+    audio: buf,
+    mimetype: 'audio/ogg; codecs=opus',
+    ptt: true,
+  });
+  assert.deepEqual(mediaContent({ mime: 'application/pdf', filename: 'a.pdf' }, buf), {
+    document: buf,
+    mimetype: 'application/pdf',
+    fileName: 'a.pdf',
+  });
+});

@@ -37,7 +37,7 @@ def _note(request: Request, text: str, ok: bool = True) -> HTMLResponse:
 # ── Agentes ──────────────────────────────────────────────────────────────────
 
 
-PROVIDER_LABEL = {"anthropic": "Claude (Anthropic)", "openrouter": "OpenRouter", "9router": "9router", "local": "Modelo local"}
+from .ai.providers import NEEDS_URL, PROVIDER_LABEL  # noqa: E402
 
 
 def _pkeys(db: Session) -> list[dict]:
@@ -45,7 +45,7 @@ def _pkeys(db: Session) -> list[dict]:
     from .models import ProviderKey
 
     rows = {r.provider: r for r in db.scalars(select(ProviderKey).where(ProviderKey.workspace_id == workspace(db).id))}
-    return [{**provider_key_view(p, rows.get(p)), "label": PROVIDER_LABEL[p], "needs_url": p in ("9router", "local")}
+    return [{**provider_key_view(p, rows.get(p)), "label": PROVIDER_LABEL[p], "needs_url": p in NEEDS_URL or p == "local"}
             for p in PROVIDERS]
 
 
@@ -169,7 +169,7 @@ async def agent_save(agent_id: str, request: Request, db: Session = Depends(get_
             "schedule": {"enabled": bool(f.get("sched_enabled")), "timezone": f.get("sched_tz") or "America/Sao_Paulo",
                          "days": days, "out_of_hours_message": f.get("sched_ooh") or ""},
         }
-        if data["provider"] not in ("anthropic", "openrouter", "9router", "local", "fake") or not 0 <= data["temperature"] <= 1 \
+        if data["provider"] not in (*PROVIDER_LABEL, "fake") or not 0 <= data["temperature"] <= 1 \
                 or not 64 <= data["max_tokens"] <= 4096:
             raise HTTPException(422, "Provedor, temperatura (0-1) ou limite de tokens inválido")
         fields = {}

@@ -1,0 +1,42 @@
+{% extends "admin/base.html" %}
+{% block title %}Visão geral{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>Visão geral</h1>{% include "admin/_period.html" %}</div>
+<div class="kpis">
+  <div class="kpi"><small>Custo estimado</small><strong>{{ t.cost_usd|usd }}</strong></div>
+  <div class="kpi"><small>Tokens</small><strong>{{ (t.input_tokens + t.output_tokens)|num }}</strong>
+    <em>{{ t.input_tokens|num }} entrada · {{ t.output_tokens|num }} saída</em></div>
+  <div class="kpi"><small>Respostas da IA</small><strong>{{ t.runs|num }}</strong>
+    <em>{{ t.handoffs|num }} para humano · {{ t.errors|num }} com erro</em></div>
+  <div class="kpi"><small>Requisições à API</small><strong>{{ req_total|num }}</strong><em>{{ req_err|num }} recusadas ou com erro</em></div>
+  <div class="kpi"><small>Clientes ativos</small><strong>{{ active_clients|num }}</strong><em>de {{ clients|length }}</em></div>
+</div>
+<div class="card"><h2>Custo por dia</h2>{% include "admin/_chart.html" %}</div>
+<div class="card">
+  <h2>Clientes</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Cliente</th><th class="n">Agentes</th><th class="n">Conversas</th><th class="n">Mensagens</th>
+      <th class="n">Requisições</th><th class="n">Tokens</th><th class="n">Custo</th></tr></thead>
+    <tbody>
+    {% for c in clients|sort(attribute='cost_usd', reverse=True) %}
+    <tr><td><a href="/admin/clientes/{{ c.ws.id }}">{{ c.ws.name }}</a>{% if not c.ws.active %} <span class="badge logged_out">suspenso</span>{% endif %}</td>
+      <td class="n">{{ c.agents_on }}/{{ c.agents }}</td><td class="n">{{ c.conversations|num }}</td>
+      <td class="n">{{ (c.msgs_in + c.msgs_out)|num }}</td><td class="n">{{ c.requests|num }}</td>
+      <td class="n">{{ (c.input_tokens + c.output_tokens)|num }}</td><td class="n"><strong>{{ c.cost_usd|usd }}</strong></td></tr>
+    {% else %}<tr><td colspan="7" class="muted">Nenhum cliente.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+<div class="card">
+  <h2>Por modelo</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Modelo</th><th class="n">Respostas</th><th class="n">Tokens</th><th class="n">Custo</th></tr></thead>
+    <tbody>
+    {% for m in models %}
+    <tr><td><code>{{ m.model }}</code>{% if not m.priced %} <a href="/admin/precos" class="badge qr">sem preço</a>{% endif %}</td>
+      <td class="n">{{ m.runs|num }}</td><td class="n">{{ m.tokens|num }}</td><td class="n">{{ m.cost_usd|usd }}</td></tr>
+    {% else %}<tr><td colspan="4" class="muted">Nenhuma resposta da IA no período.</td></tr>{% endfor %}
+    </tbody>
+  </table></div>
+</div>
+{% endblock %}

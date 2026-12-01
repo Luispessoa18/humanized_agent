@@ -147,12 +147,12 @@ def test_connection(name: str, body: TestIn, request: Request, key: ApiKey = Dep
 
 # ── Chaves dos provedores de IA (uma por provedor, usadas por todos os agentes) ──────────────
 
-PROVIDERS = ("anthropic", "openrouter", "9router", "local")
+from .ai.providers import PROVIDERS  # noqa: E402
 
 
 class ProviderKeyIn(BaseModel):
     credential: str | None = Field(default=None, max_length=500, description="Chave do provedor. Só escrita.")
-    base_url: str | None = Field(default=None, max_length=200, description="Endereço (9router/local). Opcional nos demais.")
+    base_url: str | None = Field(default=None, max_length=200, description="Endereço (9router, personalizado, local). Opcional nos demais.")
     clear_credential: bool = False
 
 

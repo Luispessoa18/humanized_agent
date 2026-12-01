@@ -1,0 +1,27 @@
+{% extends "admin/base.html" %}
+{% block title %}Preços{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>Preço dos modelos</h1></div>
+<p class="muted">Preço em US$ por 1 milhão de tokens. O custo do painel é <strong>tokens × preço</strong> — mudar aqui recalcula todo o histórico.
+  Modelo sem preço conta como US$ 0 (ex.: modelos gratuitos do 9router).</p>
+<div class="card"><div class="tablewrap"><table>
+  <thead><tr><th>Modelo</th><th>Origem</th><th>Entrada / 1M</th><th>Saída / 1M</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}
+  <tr><td><code>{{ r.model }}</code>{% if r.used %} <span class="badge connected">em uso</span>{% endif %}</td>
+    <td class="muted">{{ r.src }}</td>
+    <td colspan="3"><form class="row tight" hx-post="/admin/precos">
+      <input type="hidden" name="model" value="{{ r.model }}">
+      <input name="input_per_mtok" type="number" step="0.0001" min="0" value="{{ r['in'] if r['in'] is not none else '' }}" placeholder="0" required>
+      <input name="output_per_mtok" type="number" step="0.0001" min="0" value="{{ r.out if r.out is not none else '' }}" placeholder="0" required>
+      <button>Salvar</button></form></td></tr>
+  {% endfor %}
+  </tbody>
+</table></div></div>
+<div class="card"><h2>Outro modelo</h2>
+  <form class="row wrap" hx-post="/admin/precos">
+    <input name="model" placeholder="Nome exato do modelo" required maxlength="80">
+    <input name="input_per_mtok" type="number" step="0.0001" min="0" placeholder="Entrada / 1M" required>
+    <input name="output_per_mtok" type="number" step="0.0001" min="0" placeholder="Saída / 1M" required>
+    <button>Adicionar</button></form></div>
+{% endblock %}

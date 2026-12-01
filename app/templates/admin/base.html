@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Admin{% endblock %} · Hidrachat</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js"></script>
+</head>
+<body hx-headers='{"X-CSRF": "{{ csrf }}"}' class="admin">
+<header class="top">
+  <strong class="brand">Hidrachat <span class="tag">admin</span></strong>
+  <nav>
+    <a href="/admin" class="{{ 'on' if active == 'overview' }}">Visão geral</a>
+    <a href="/admin/clientes" class="{{ 'on' if active == 'clients' }}">Clientes</a>
+    <a href="/admin/agentes" class="{{ 'on' if active == 'agents' }}">Agentes</a>
+    <a href="/admin/requisicoes" class="{{ 'on' if active == 'requests' }}">Requisições</a>
+    <a href="/admin/precos" class="{{ 'on' if active == 'prices' }}">Preços</a>
+  </nav>
+  <a href="/channels" class="muted small">Painel operacional</a>
+  <button class="link" hx-post="/logout">Sair</button>
+</header>
+<main class="wide">{% block content %}{% endblock %}</main>
+</body>
+</html>

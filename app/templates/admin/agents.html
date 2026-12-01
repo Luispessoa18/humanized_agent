@@ -1,0 +1,18 @@
+{% extends "admin/base.html" %}
+{% block title %}Agentes{% endblock %}
+{% block content %}
+<div class="pagehead"><h1>Agentes de todos os clientes</h1>{% include "admin/_period.html" %}</div>
+<div class="card"><div class="tablewrap"><table>
+  <thead><tr><th>Agente</th><th>Cliente</th><th>Provedor / modelo</th><th class="n">Respostas</th><th class="n">Para humano</th>
+    <th class="n">Erros</th><th class="n">Tokens</th><th class="n">Custo</th></tr></thead>
+  <tbody>
+  {% for x in agents %}
+  <tr><td>{{ x.a.name }} {% if x.a.enabled %}<span class="badge connected">ligado</span>{% else %}<span class="badge">desligado</span>{% endif %}</td>
+    <td><a href="/admin/clientes/{{ x.a.workspace_id }}">{{ x.client }}</a></td>
+    <td><code>{{ x.a.provider }}/{{ x.a.model }}</code></td><td class="n">{{ x.runs|num }}</td><td class="n">{{ x.handoffs|num }}</td>
+    <td class="n">{% if x.errors %}<span class="error">{{ x.errors|num }}</span>{% else %}0{% endif %}</td>
+    <td class="n">{{ (x.input_tokens + x.output_tokens)|num }}</td><td class="n"><strong>{{ x.cost_usd|usd }}</strong></td></tr>
+  {% else %}<tr><td colspan="8" class="muted">Nenhum agente.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

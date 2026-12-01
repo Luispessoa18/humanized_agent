@@ -123,6 +123,8 @@ Em ferramentas `kind: "host"`, quando a IA pede a ferramenta o WA-agent faz `POS
 `secret` **da ferramenta** (mesmo esquema acima). O corpo traz `arguments` (já validados pelo seu `input_schema`) e o
 **`actor`: quem é o cliente, definido pelo WA-agent e não pelo modelo**. Responda `{"status":"ok","data":{…}}`.
 **Aplique o seu próprio controle de acesso a partir de `actor`** e devolva só o necessário: tudo que você responder é lido pelo modelo.
+Para mandar ao cliente algo que o modelo **não** pode ver (ex.: link com token), inclua `"deliver": {"text": "…", "redacted": "…"}`:
+o WA-agent envia `text` direto no chat e grava (e mostra à IA) só `redacted`.
 Veja *Webhooks → `tool_call`*.
 
 ## Segurança em resumo

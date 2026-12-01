@@ -1,0 +1,6 @@
+{% if error %}<p class="error">{{ error }}</p>{% else %}
+<div class="card notice">
+  <p><strong>{{ ws.name }}</strong>: chave de API criada. <strong>Copie agora</strong> — ela não aparece de novo.</p>
+  <code class="secret">{{ new_key }}</code>
+  <p><a href="/admin/clientes/{{ ws.id }}">Abrir o cliente</a></p>
+</div>{% endif %}

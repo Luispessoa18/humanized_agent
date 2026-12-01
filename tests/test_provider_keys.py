@@ -26,7 +26,7 @@ def test_key_is_encrypted_write_only_and_listed_by_hint(client):
     assert r.status_code == 200 and r.json() == {"provider": "9router", "has_key": True,
                                                   "credential_hint": KEY[-4:], "base_url": URL}
     listing = client.get("/v1/provider-keys", headers=key).json()
-    assert [p["provider"] for p in listing] == ["anthropic", "openrouter", "9router", "local"]
+    assert [p["provider"] for p in listing] == ["anthropic", "openai", "gemini", "openrouter", "9router", "custom", "local"]
     assert next(p for p in listing if p["provider"] == "9router")["has_key"] is True
     assert next(p for p in listing if p["provider"] == "openrouter")["has_key"] is False
     for text in (r.text, json.dumps(listing), client.get("/ai-keys").text):
@@ -36,7 +36,7 @@ def test_key_is_encrypted_write_only_and_listed_by_hint(client):
         assert KEY not in (row.credential_enc or "") and client.app.state.engine.vault.decrypt(row.credential_enc) == KEY
     # atualizar só o endereço mantém a chave; trocar a chave muda a dica
     put_key(client, key, base_url="http://router.example.com:20128/v1/")
-    assert client.get("/v1/provider-keys", headers=key).json()[2]["credential_hint"] == KEY[-4:]
+    assert next(p for p in client.get("/v1/provider-keys", headers=key).json() if p["provider"] == "9router")["credential_hint"] == KEY[-4:]
     assert put_key(client, key, credential="outra-chave-123456789").json()["credential_hint"] == "6789"
     assert client.delete("/v1/provider-keys/9router", headers=key).status_code == 204
     assert client.delete("/v1/provider-keys/9router", headers=key).status_code == 404
