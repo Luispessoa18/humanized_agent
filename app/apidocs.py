@@ -500,6 +500,10 @@ op("POST", "/v1/channels/{channel_id}/start", "channels_start", "Canais", "Inici
    "Só para `baileys`. Devolve o QR code para ler em *WhatsApp → Aparelhos conectados*. Consulte `GET /v1/channels/{id}` até `connected`.",
    ok=ChannelState, ex={**CH, "kind": "baileys", "status": "qr", "qr": "data:image/png;base64,iVBORw0KGgo…"},
    errors={409: "Canal externo não usa QR code", 502: "O sidecar do WhatsApp não respondeu"})
+op("POST", "/v1/channels/{channel_id}/logout", "channels_logout", "Canais", "Desconecta o número do WhatsApp",
+   "Só para `baileys`. Sai do WhatsApp e limpa o número do canal; para conectar outro número, chame `POST /v1/channels/{id}/start` e leia o novo QR.",
+   ok=ChannelState, ex={**CH, "kind": "baileys", "status": "logged_out", "phone": None, "qr": None},
+   errors={409: "Só canais de WhatsApp (QR code) se desconectam", 502: "O sidecar do WhatsApp não respondeu"})
 op("POST", "/v1/channels/{channel_id}/agent", "channels_set_agent", "Canais", "Liga um agente ao canal",
    "As mensagens deste canal passam a ser atendidas pelo agente. `agent_id: null` desliga a IA do canal.",
    ok=ChannelAgentOut, ex={**CH, "agent_id": AGENT["id"]}, req={"agent_id": AGENT["id"]})

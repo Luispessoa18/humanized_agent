@@ -57,6 +57,8 @@ def test_every_documented_response_matches_what_the_api_really_returns(client, s
     check(call("GET", f"/v1/channels/{ext['id']}"), "GET", "/v1/channels/{channel_id}")
     check(call("GET", f"/v1/channels/{bai['id']}"), "GET", "/v1/channels/{channel_id}")
     check(call("POST", f"/v1/channels/{bai['id']}/start"), "POST", "/v1/channels/{channel_id}/start")
+    check(call("POST", f"/v1/channels/{bai['id']}/logout"), "POST", "/v1/channels/{channel_id}/logout")
+    check(call("POST", f"/v1/channels/{bai['id']}/start"), "POST", "/v1/channels/{channel_id}/start")
 
     # agentes
     ag = check(call("POST", "/v1/agents", json={"name": "Ana", "provider": "fake", "model": "fake-1", "allowed_tools": ["*"],

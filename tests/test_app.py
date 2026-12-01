@@ -209,6 +209,18 @@ def test_api_cannot_use_channel_of_other_workspace(client):
     auth = {"Authorization": f"Bearer {key}"}
     assert client.post("/v1/messages", headers=auth, json={"channel_id": other_id, "to": "+5511999990000", "text": "x"}).status_code == 404
     assert client.get(f"/v1/channels/{other_id}", headers=auth).status_code == 404
+    assert client.post(f"/v1/channels/{other_id}/logout", headers=auth).status_code == 404
+
+
+def test_v1_logout_disconnects_number_to_swap_it(client, sidecar):
+    h = login(client)
+    cid = new_channel(client)
+    auth = {"Authorization": f"Bearer {make_key(client, h)}"}
+    event(client, {"sessionId": cid, "type": "connection", "status": "connected", "phone": "+5511999990000"})
+    r = client.post(f"/v1/channels/{cid}/logout", headers=auth)
+    assert r.status_code == 200 and r.json()["status"] == "logged_out" and r.json()["phone"] is None
+    assert sidecar.state_by_id[cid]["status"] == "logged_out"
+    assert client.post(f"/v1/channels/{cid}/start", headers=auth).json()["status"] == "qr"
 
 
 def test_send_refused_when_channel_disconnected(client):

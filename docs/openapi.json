@@ -435,6 +435,202 @@
         ]
       }
     },
+    "/v1/channels/{channel_id}/logout": {
+      "post": {
+        "tags": [
+          "Canais"
+        ],
+        "summary": "Desconecta o número do WhatsApp",
+        "description": "Só para `baileys`. Sai do WhatsApp e limpa o número do canal; para conectar outro número, chame `POST /v1/channels/{id}/start` e leia o novo QR.",
+        "operationId": "channels_logout",
+        "parameters": [
+          {
+            "name": "channel_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Channel Id"
+            },
+            "description": "Id do canal (UUID)"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sucesso",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "id": {
+                      "title": "Id",
+                      "type": "string"
+                    },
+                    "name": {
+                      "title": "Name",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "description": "`sim` é o simulador do painel (não aparece aqui normalmente)",
+                      "enum": [
+                        "baileys",
+                        "external",
+                        "sim"
+                      ],
+                      "title": "Kind",
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "disconnected",
+                        "connecting",
+                        "qr",
+                        "connected",
+                        "logged_out"
+                      ],
+                      "title": "Status",
+                      "type": "string"
+                    },
+                    "phone": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "Número conectado (E.164), quando `connected`",
+                      "title": "Phone"
+                    },
+                    "qr": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "description": "QR code como `data:image/png;base64,…` enquanto `status = qr`",
+                      "title": "Qr"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "kind",
+                    "status",
+                    "phone",
+                    "qr"
+                  ],
+                  "title": "ChannelState",
+                  "type": "object"
+                },
+                "example": {
+                  "id": "7a1c0f7e-3a55-4d4a-9a53-2d0f7b5e9c11",
+                  "name": "Portal",
+                  "kind": "baileys",
+                  "status": "logged_out",
+                  "phone": null,
+                  "qr": null
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Chave de API ausente ou inválida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Chave de API inválida"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Não encontrado (ou pertence a outro workspace)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Recurso não encontrado"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Só canais de WhatsApp (QR code) se desconectam",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "Só canais de WhatsApp (QR code) se desconectam"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Dados inválidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "O sidecar do WhatsApp não respondeu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                },
+                "example": {
+                  "detail": "O sidecar do WhatsApp não respondeu"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ApiKey": []
+          }
+        ],
+        "x-codeSamples": [
+          {
+            "lang": "Shell",
+            "label": "curl",
+            "source": "curl -X POST \"$WA/v1/channels/$CHANNEL_ID/logout\" \\\n  -H \"Authorization: Bearer $KEY\""
+          }
+        ]
+      }
+    },
     "/v1/channels/{channel_id}": {
       "get": {
         "tags": [

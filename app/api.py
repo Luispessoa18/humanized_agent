@@ -111,6 +111,26 @@ def start_channel(
     return {**_channel(ch), "qr": state.get("qr")}
 
 
+@router.post("/channels/{channel_id}/logout")
+def logout_channel(
+    channel_id: str,
+    key: ApiKey = Depends(api_key_auth),
+    db: Session = Depends(get_db, scope="function"),
+    sidecar: SidecarClient = Depends(get_sidecar),
+):
+    """Desconecta o número (sai do WhatsApp). Para trocar de número, depois chame `start` e leia o novo QR."""
+    ch = _own_channel(db, key, channel_id)
+    if ch.kind != "baileys":
+        raise HTTPException(409, "Só canais de WhatsApp (QR code) se desconectam")
+    try:
+        state = sidecar.logout(ch.id)
+    except SidecarError as e:
+        raise HTTPException(502, str(e)) from e
+    ch.status = state.get("status", "logged_out")
+    ch.phone = None
+    return {**_channel(ch), "qr": None}
+
+
 @router.get("/channels/{channel_id}")
 def get_channel(
     channel_id: str,
